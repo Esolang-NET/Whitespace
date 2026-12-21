@@ -23,9 +23,6 @@ execution, and resumable state tokens.
 | `dotnet-whitespace` | Command-line interpreter (dotnet tool) |
 | `dotnet-whitespace-mcp` | MCP server: `whitespace_run`, `whitespace_step` |
 
-Alpha builds are prereleases; install with `--prerelease` /
-`--version 4.1.0-alpha.1` until 4.1.0 is released.
-
 ## Alphabets
 
 A program's identity is its token sequence, not its spelling.
