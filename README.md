@@ -47,7 +47,10 @@ alphabets.
 Whitespace 0.3 (24 instructions, including `copy` and `slide`).
 Numbers and heap addresses/values are arbitrary precision
 (`BigInteger`). Division and modulo round toward negative infinity
-(floor), matching the reference implementation. Reading an
+(floor), matching the
+[reference implementation](https://jbanana.codeberg.page/whitespace/original/docs/tutorial.html)
+(the Haskell `VM.hs` the official tutorial points to as the
+closest thing to a formal specification). Reading an
 uninitialized heap address yields 0. Reading a character at end of
 input stores NUL (Brainfuck-style EOF); reading a number at end of
 input stores 0. Outputting a character outside the Unicode range is
@@ -58,6 +61,14 @@ completion. Stack underflow, invalid `copy`/`slide`, division or
 modulo by zero, and `return` with an empty call stack are runtime
 errors. The call stack lives on the heap, so recursion depth is not
 limited by the C# stack.
+
+## See also
+
+- [The official Whitespace tutorial](https://jbanana.codeberg.page/whitespace/original/docs/tutorial.html)
+  (mirror of the original Durham page, which no longer exists;
+  the tutorial itself names the Haskell reference implementation,
+  `VM.hs`, as the closest thing to a formal specification)
+- [Whitespace on Esolangs wiki](https://esolangs.org/wiki/Whitespace)
 
 ## License
 

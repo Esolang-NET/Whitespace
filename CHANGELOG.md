@@ -6,6 +6,13 @@ The format is based on Keep a Changelog.
 
 ## [Unreleased]
 
+### Changed
+
+- README: added a "See also" section linking the official
+  Whitespace tutorial (mirror) and the Esolangs wiki page, and
+  linked the reference implementation from the Semantics section,
+  matching the sibling language repositories.
+
 ## [4.1.0] - 2026-12-21
 
 ### Added
