@@ -6,6 +6,8 @@ The format is based on Keep a Changelog.
 
 ## [Unreleased]
 
+## [4.1.1] - 2026-12-21
+
 ### Fixed
 
 - `dotnet-whitespace` / `dotnet-whitespace-mcp`: symbol packages
@@ -14,6 +16,19 @@ The format is based on Keep a Changelog.
   set `IncludeSymbols` to `false` unconditionally, so no symbols
   were published for either tool; only the RID-less pointer package
   (which has no implementation files) still packs without symbols.
+
+- CI: the coverage job now adds the GitHub Packages NuGet
+  source like the other jobs, so it can restore a
+  just-released Abstractions version before NuGet.org
+  promotion.
+
+### Changed
+
+- Version set to `4.1.1`. The `Esolang.Generator.Abstractions`,
+  `Esolang.Interpreter.Abstractions`, and
+  `Esolang.Processor.Abstractions` dependencies are updated to
+  `4.1.1` (which includes the binder logger auto-detection fix).
+- Package icon updated.
 
 ## [4.1.0] - 2026-12-21
 
@@ -46,5 +61,6 @@ Initial Whitespace implementation, aligned with the Esolang-NET
   linked the reference implementation from the Semantics section,
   matching the sibling language repositories.
 
-[Unreleased]: https://github.com/Esolang-NET/Whitespace/compare/v4.1.0...HEAD
+[Unreleased]: https://github.com/Esolang-NET/Whitespace/compare/v4.1.1...HEAD
+[4.1.1]: https://github.com/Esolang-NET/Whitespace/compare/v4.1.0...v4.1.1
 [4.1.0]: https://github.com/Esolang-NET/Whitespace/tree/v4.1.0
