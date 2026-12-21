@@ -453,7 +453,7 @@ public sealed class GeneratorShapeTests
 
             // Containing-type constraints stay on the user's partial
             // part only; the generated part repeats just the type
-            // parameter list (with variance, for interfaces).
+            // parameter list.
             public partial class Constrained<T> where T : class, IDisposable, new()
             {
                 [GenerateWhitespaceMethod("{{GeneratorHarness.PrintA}}")]
@@ -463,12 +463,6 @@ public sealed class GeneratorShapeTests
                 // type parameter.
                 [GenerateWhitespaceMethod("{{GeneratorHarness.PrintA}}")]
                 public partial string RunGeneric<U>() where U : T;
-            }
-
-            public partial interface ISample<out T> where T : class
-            {
-                [GenerateWhitespaceMethod("{{GeneratorHarness.PrintA}}")]
-                public partial string Run();
             }
             """);
         await AssertNoGeneratorErrors(diagnostics);
@@ -491,11 +485,14 @@ public sealed class GeneratorShapeTests
 
 #if NET
     [Test]
-    public async Task GenericMethodAllowsRefStructConstraint_GenerateCompilableCode()
+    public async Task GenericMethodRuntimeGatedConstraints_GenerateCompilableCode()
     {
         // allows ref struct needs C# 13 and a runtime with by-ref-like
-        // generics, so this runs on the .NET hosts only (on net48 the
-        // defining declaration itself is CS9240).
+        // generics, and a partial method implementation inside an
+        // interface is a default interface implementation; both are
+        // CS9240/CS8701 on net48, so this runs on the .NET hosts only.
+        // The interface case also pins variance copying (out T) with
+        // the containing-type constraint staying on the user's part.
         var (output, diagnostics, generated) = GeneratorHarness.Run($$"""
             {{GeneratorHarness.Header}}
             namespace Demo;
@@ -511,6 +508,12 @@ public sealed class GeneratorShapeTests
                 [GenerateWhitespaceMethod("{{GeneratorHarness.PrintA}}")]
                 public static partial string ConstructibleAllows<T>()
                     where T : new(), allows ref struct;
+            }
+
+            public partial interface ISample<out T> where T : class
+            {
+                [GenerateWhitespaceMethod("{{GeneratorHarness.PrintA}}")]
+                public partial string Run();
             }
             """, languageVersion: LanguageVersion.CSharp13);
         await AssertNoGeneratorErrors(diagnostics);
