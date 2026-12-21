@@ -295,12 +295,12 @@ jobs:
       # Coverage is measured in Debug (implicit configuration) on
       # net11.0 and merged as a union over all test projects, because
       # no single test project covers every product assembly.
-      # Line coverage floor is 99.3% (99.37% measured 2026-12-21):
-      # the remaining 22 lines are unreachable defensive code
-      # (switch defaults over fully-enumerated internal enums, a
-      # state-token length guard the envelope cap makes unreachable,
-      # and the CLI top-level entry point). The branch threshold is
-      # a ratchet floor (97.54% measured).
+      # Line coverage floor is 100%, like the other Esolang-NET
+      # repositories: unreachable defensive arms are restructured
+      # (discard/default merged with a real case, guards ahead of
+      # the switch, initial-value fallbacks, an explicit excluded
+      # Main) instead of being left uncovered. The branch
+      # threshold is a ratchet floor (97.74% measured 2026-12-21).
       # The generator coverage probe assembly is measured separately:
       # it contains the emitted runtime, so its generated sources get
       # their own ratchet floor (99.26% measured) instead of
@@ -325,7 +325,7 @@ jobs:
       #     --results-directory "$PWD/TestResults" \
       #     --coverage --coverage-output-format cobertura
       #   python3 .github/scripts/check_coverage.py \
-      #     --min-line 99.3 --min-branch 97 \
+      #     --min-line 100 --min-branch 97.5 \
       #     --generated-assembly Esolang.Whitespace.Generator.CoverageProbe \
       #     --min-generated-line 99 --min-generated-lines 4000 \
       #     --require-assembly Esolang.Whitespace.Parser \
@@ -359,8 +359,8 @@ jobs:
         run: |
           python3 .github/scripts/check_coverage.py \
             --summary-markdown TestResults/summary.md \
-            --min-line 99.3 \
-            --min-branch 97 \
+            --min-line 100 \
+            --min-branch 97.5 \
             --generated-assembly Esolang.Whitespace.Generator.CoverageProbe \
             --min-generated-line 99 \
             --min-generated-lines 4000 \

@@ -120,14 +120,14 @@ public static class WhitespaceStateToken
             unavailableReason = "Compressed state is too large to issue as a state token; try includeStateSource=false.";
             return false;
         }
-        token = StateTokenBase58.Encode(envelope, cancellationToken);
-        if (token.Length > StateTokenFormat.MaxTokenLength)
-        {
-            token = null;
-            unavailableReason = "Encoded state token exceeds the maximum token length.";
-            return false;
-        }
-        return true;
+        // The envelope cap above already keeps the base58 form far
+        // below MaxTokenLength, so the length check is defensive;
+        // it stays as a ternary (the Funge codec's shape) instead
+        // of an unreachable branch.
+        var encoded = StateTokenBase58.Encode(envelope, cancellationToken);
+        token = encoded.Length <= StateTokenFormat.MaxTokenLength ? encoded : null;
+        unavailableReason = token is null ? "Encoded state token exceeds the maximum token length." : null;
+        return token is not null;
     }
 
     /// <summary>Decodes a state token.</summary>

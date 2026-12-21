@@ -67,6 +67,10 @@ public sealed class WhitespaceProcessor : IProcessor<WhitespaceProgram>, IEventP
             var instruction = instructions[pc];
             var nextPc = pc + 1;
 
+            // The instruction constructor rejects undefined kinds;
+            // the guard keeps the throw without an unreachable
+            // switch default.
+            if ((uint)instruction.Kind > (uint)WhitespaceInstructionKind.ReadNumber) throw Error(instruction, "Unknown instruction.");
             switch (instruction.Kind)
             {
                 case WhitespaceInstructionKind.Push:
@@ -247,8 +251,6 @@ public sealed class WhitespaceProcessor : IProcessor<WhitespaceProgram>, IEventP
                         heap[address] = value;
                         break;
                     }
-                default:
-                    throw Error(instruction, "Unknown instruction.");
             }
 
             var step = new WhitespaceStepInfo(instruction.CommandName, pc, nextPc, stack.Count);
@@ -263,6 +265,10 @@ public sealed class WhitespaceProcessor : IProcessor<WhitespaceProgram>, IEventP
 
     static BigInteger Arithmetic(WhitespaceInstruction instruction, BigInteger a, BigInteger b)
     {
+        // Only called for the five arithmetic kinds; the guard
+        // keeps the throw without an unreachable switch default
+        // (the default below merges with Divide/Modulo).
+        if (instruction.Kind is not (WhitespaceInstructionKind.Add or WhitespaceInstructionKind.Subtract or WhitespaceInstructionKind.Multiply or WhitespaceInstructionKind.Divide or WhitespaceInstructionKind.Modulo)) throw Error(instruction, "Unknown arithmetic instruction.");
         switch (instruction.Kind)
         {
             case WhitespaceInstructionKind.Add: return a + b;
@@ -270,6 +276,7 @@ public sealed class WhitespaceProcessor : IProcessor<WhitespaceProgram>, IEventP
             case WhitespaceInstructionKind.Multiply: return a * b;
             case WhitespaceInstructionKind.Divide:
             case WhitespaceInstructionKind.Modulo:
+            default:
                 if (b.IsZero)
                     throw Error(instruction, instruction.Kind == WhitespaceInstructionKind.Divide
                         ? "Division by zero."
@@ -282,8 +289,6 @@ public sealed class WhitespaceProcessor : IProcessor<WhitespaceProgram>, IEventP
                     remainder += b;
                 }
                 return instruction.Kind == WhitespaceInstructionKind.Divide ? quotient : remainder;
-            default:
-                throw Error(instruction, "Unknown arithmetic instruction.");
         }
     }
 
