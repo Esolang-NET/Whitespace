@@ -6,6 +6,10 @@ namespace Esolang.Whitespace.Generator;
 /// <summary>Provides utility functions.</summary>
 public static class Utils
 {
+    static readonly SymbolDisplayFormat EscapedNameFormat =
+        SymbolDisplayFormat.FullyQualifiedFormat.WithMiscellaneousOptions(
+            SymbolDisplayMiscellaneousOptions.EscapeKeywordIdentifiers);
+
     /// <summary>
     /// Gets a type declaration string such as <c>"partial class C&lt;T&gt;"</c> for the
     /// generated partial part of a containing type. Accessibility, <c>static</c>,
@@ -48,12 +52,16 @@ public static class Utils
         // type is "generic" (IsGenericType) but declares no type parameters
         // of its own, so it must not get an (empty) "<>" list. Variance
         // modifiers are part of an interface declaration and must agree
-        // across partial parts (CS1067), so they are copied.
+        // across partial parts (CS1067), so they are copied. Constraints
+        // are not copied: unlike partial methods, a partial type carries
+        // its constraints on one part only. Type parameter names go
+        // through ToDisplayString so a keyword name (@event) keeps its @.
         if (namedTypeSymbol.Arity > 0)
         {
             result.Append('<');
             result.Append(string.Join(",", namedTypeSymbol.TypeParameters.Select(parameter =>
-                (parameter.Variance switch { VarianceKind.Out => "out ", VarianceKind.In => "in ", _ => "" }) + parameter.Name)));
+                (parameter.Variance switch { VarianceKind.Out => "out ", VarianceKind.In => "in ", _ => "" })
+                + parameter.ToDisplayString(EscapedNameFormat))));
             result.Append('>');
         }
 

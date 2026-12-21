@@ -101,15 +101,62 @@ public sealed partial class MethodGenerator
         builder.Append(methodSymbol.Name);
         if (methodSymbol.TypeParameters.Length > 0)
         {
+            // ToDisplayString, not Name: a type parameter named like a
+            // keyword (@event) must keep its @ in the generated code.
             builder.Append('<')
-                .Append(string.Join(", ", methodSymbol.TypeParameters.Select(static parameter => parameter.Name)))
+                .Append(string.Join(", ", methodSymbol.TypeParameters.Select(static parameter =>
+                    parameter.ToDisplayString(FullyQualifiedNullableFormat))))
                 .Append('>');
         }
         builder.Append('(');
         builder.Append(string.Join(", ", methodSymbol.Parameters.Select(parameter =>
             ParameterText(parameter, binding))));
         builder.Append(')');
+        // The implementing partial declaration must repeat the
+        // defining declaration's type parameter constraints, or the
+        // consumer's build fails with CS0761 (and CS8667 for a
+        // nullability-only difference such as class? versus class).
+        foreach (var parameter in methodSymbol.TypeParameters)
+        {
+            if (ConstraintText(parameter) is { } constraints)
+            {
+                builder.Append(" where ")
+                    .Append(parameter.ToDisplayString(FullyQualifiedNullableFormat))
+                    .Append(" : ")
+                    .Append(constraints);
+            }
+        }
         return builder.ToString();
+    }
+
+    // Constraint list for one type parameter, in the only order the
+    // language allows: the primary constraint (class/struct/
+    // unmanaged/notnull) first, then base-type and interface
+    // constraints, then new(), then the allows ref struct
+    // anti-constraint last. Null when the parameter is unconstrained.
+    static string? ConstraintText(ITypeParameterSymbol parameter)
+    {
+        var constraints = new List<string>();
+        // unmanaged implies struct (both flags are set), and the two
+        // cannot be written together, so unmanaged wins.
+        if (parameter.HasUnmanagedTypeConstraint)
+            constraints.Add("unmanaged");
+        else if (parameter.HasValueTypeConstraint)
+            constraints.Add("struct");
+        else if (parameter.HasReferenceTypeConstraint)
+            constraints.Add(
+                parameter.ReferenceTypeConstraintNullableAnnotation == NullableAnnotation.Annotated
+                    ? "class?"
+                    : "class");
+        else if (parameter.HasNotNullConstraint)
+            constraints.Add("notnull");
+        constraints.AddRange(parameter.ConstraintTypes.Select(static type =>
+            type.ToDisplayString(FullyQualifiedNullableFormat)));
+        if (parameter.HasConstructorConstraint)
+            constraints.Add("new()");
+        if (parameter.AllowsRefLikeType)
+            constraints.Add("allows ref struct");
+        return constraints.Count == 0 ? null : string.Join(", ", constraints);
     }
 
     static string ParameterText(IParameterSymbol parameter, MethodSignatureBinding? binding)

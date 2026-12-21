@@ -1,4 +1,5 @@
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 
 namespace Esolang.Whitespace.Generator.Tests;
 
@@ -363,6 +364,187 @@ public sealed class GeneratorShapeTests
         var instance = Activator.CreateInstance(assembly.GetType("Demo.Instance")!)!;
         await Assert.That(assembly.GetType("Demo.Instance")!
             .GetMethod("RunAll")!.Invoke(instance, null)).IsEqualTo("AAAAAA");
+    }
+
+    [Test]
+    public async Task GenericMethodConstraints_GenerateCompilableCode()
+    {
+        // The generated implementation must repeat every constraint
+        // of the defining declaration: omitting one is CS0761, and a
+        // nullability-only difference (class? versus class, notnull
+        // omitted) is CS8667, so warnings fail this test too.
+        var (output, diagnostics, generated) = GeneratorHarness.Run($$"""
+            {{GeneratorHarness.Header}}
+            namespace Demo;
+            public static partial class Sample
+            {
+                [GenerateWhitespaceMethod("{{GeneratorHarness.PrintA}}")]
+                public static partial string Unconstrained<T>();
+
+                [GenerateWhitespaceMethod("{{GeneratorHarness.PrintA}}")]
+                public static partial string Reference<T>() where T : class;
+
+                [GenerateWhitespaceMethod("{{GeneratorHarness.PrintA}}")]
+                public static partial string NullableReference<T>() where T : class?;
+
+                [GenerateWhitespaceMethod("{{GeneratorHarness.PrintA}}")]
+                public static partial string Value<T>() where T : struct;
+
+                [GenerateWhitespaceMethod("{{GeneratorHarness.PrintA}}")]
+                public static partial string NotNull<T>() where T : notnull;
+
+                [GenerateWhitespaceMethod("{{GeneratorHarness.PrintA}}")]
+                public static partial string NotNullDisposable<T>()
+                    where T : notnull, IDisposable;
+
+                [GenerateWhitespaceMethod("{{GeneratorHarness.PrintA}}")]
+                public static partial string Unmanaged<T>() where T : unmanaged;
+
+                [GenerateWhitespaceMethod("{{GeneratorHarness.PrintA}}")]
+                public static partial string Constructible<T>() where T : new();
+
+                [GenerateWhitespaceMethod("{{GeneratorHarness.PrintA}}")]
+                public static partial string Base<T>() where T : Exception;
+
+                [GenerateWhitespaceMethod("{{GeneratorHarness.PrintA}}")]
+                public static partial string Disposable<T>() where T : IDisposable;
+
+                [GenerateWhitespaceMethod("{{GeneratorHarness.PrintA}}")]
+                public static partial string NullableDisposable<T>()
+                    where T : IDisposable?;
+
+                [GenerateWhitespaceMethod("{{GeneratorHarness.PrintA}}")]
+                public static partial string ReferenceDisposableConstructible<T>()
+                    where T : class, IDisposable, new();
+
+                [GenerateWhitespaceMethod("{{GeneratorHarness.PrintA}}")]
+                public static partial string ValueComparable<T>()
+                    where T : struct, IComparable<T>;
+
+                [GenerateWhitespaceMethod("{{GeneratorHarness.PrintA}}")]
+                public static partial string NullableSequence<T>()
+                    where T : IEnumerable<string?>;
+
+                [GenerateWhitespaceMethod("{{GeneratorHarness.PrintA}}")]
+                public static partial string Multiple<T, U>()
+                    where T : class where U : struct;
+
+                [GenerateWhitespaceMethod("{{GeneratorHarness.PrintA}}")]
+                public static partial string TypeParameter<T, U>()
+                    where T : U where U : class;
+
+                [GenerateWhitespaceMethod("{{GeneratorHarness.PrintA}}")]
+                public static partial string Keyword<@event>() where @event : class;
+
+                [GenerateWhitespaceMethod("{{GeneratorHarness.PrintA}}")]
+                public static partial string EnumConstraint<T>() where T : Enum;
+
+                [GenerateWhitespaceMethod("{{GeneratorHarness.PrintA}}")]
+                public static partial string DelegateConstraint<T>() where T : Delegate;
+
+                // Classic partial method (no accessibility) with a
+                // constraint: the implementation repeats the constraint
+                // and still omits accessibility.
+                [GenerateWhitespaceMethod("{{GeneratorHarness.NoOutput}}")]
+                static partial void Classic<T>() where T : class;
+
+                public static void RunClassic() => Classic<string>();
+            }
+
+            // Containing-type constraints stay on the user's partial
+            // part only; the generated part repeats just the type
+            // parameter list (with variance, for interfaces).
+            public partial class Constrained<T> where T : class, IDisposable, new()
+            {
+                [GenerateWhitespaceMethod("{{GeneratorHarness.PrintA}}")]
+                public partial string Run();
+
+                // A method constraint may name the containing type's
+                // type parameter.
+                [GenerateWhitespaceMethod("{{GeneratorHarness.PrintA}}")]
+                public partial string RunGeneric<U>() where U : T;
+            }
+
+            public partial interface ISample<out T> where T : class
+            {
+                [GenerateWhitespaceMethod("{{GeneratorHarness.PrintA}}")]
+                public partial string Run();
+            }
+            """);
+        await AssertNoGeneratorErrors(diagnostics);
+        await Assert.That(output.GetDiagnostics().Where(
+            static diagnostic => diagnostic.Severity >= DiagnosticSeverity.Warning))
+            .IsEmpty();
+        await Assert.That(generated!.Contains(
+            "where T : class, global::System.IDisposable, new()")).IsTrue();
+        await Assert.That(generated.Contains("where @event : class")).IsTrue();
+        var assembly = GeneratorHarness.Emit(output);
+        var sample = assembly.GetType("Demo.Sample")!;
+        await Assert.That(sample.GetMethod("Reference")!
+            .MakeGenericMethod(typeof(string)).Invoke(null, null)).IsEqualTo("A");
+        await Assert.That(sample.GetMethod("Multiple")!
+            .MakeGenericMethod(typeof(string), typeof(int)).Invoke(null, null))
+            .IsEqualTo("A");
+        await Assert.That(sample.GetMethod("Keyword")!
+            .MakeGenericMethod(typeof(string)).Invoke(null, null)).IsEqualTo("A");
+    }
+
+#if NET
+    [Test]
+    public async Task GenericMethodAllowsRefStructConstraint_GenerateCompilableCode()
+    {
+        // allows ref struct needs C# 13 and a runtime with by-ref-like
+        // generics, so this runs on the .NET hosts only (on net48 the
+        // defining declaration itself is CS9240).
+        var (output, diagnostics, generated) = GeneratorHarness.Run($$"""
+            {{GeneratorHarness.Header}}
+            namespace Demo;
+            public static partial class Sample
+            {
+                [GenerateWhitespaceMethod("{{GeneratorHarness.PrintA}}")]
+                public static partial string Allows<T>() where T : allows ref struct;
+
+                [GenerateWhitespaceMethod("{{GeneratorHarness.PrintA}}")]
+                public static partial string DisposableAllows<T>()
+                    where T : IDisposable, allows ref struct;
+
+                [GenerateWhitespaceMethod("{{GeneratorHarness.PrintA}}")]
+                public static partial string ConstructibleAllows<T>()
+                    where T : new(), allows ref struct;
+            }
+            """, languageVersion: LanguageVersion.CSharp13);
+        await AssertNoGeneratorErrors(diagnostics);
+        await Assert.That(output.GetDiagnostics().Where(
+            static diagnostic => diagnostic.Severity >= DiagnosticSeverity.Warning))
+            .IsEmpty();
+        await Assert.That(generated!.Contains(
+            "where T : global::System.IDisposable, allows ref struct")).IsTrue();
+        var assembly = GeneratorHarness.Emit(output);
+        await Assert.That(assembly.GetType("Demo.Sample")!.GetMethod("Allows")!
+            .MakeGenericMethod(typeof(int)).Invoke(null, null)).IsEqualTo("A");
+    }
+#endif
+
+    [Test]
+    public async Task GenericMethodConstraints_ErrorStubStillCompiles()
+    {
+        // The throwing stub for a rejected program goes through the
+        // same signature emission, constraints included.
+        var (output, diagnostics, _) = GeneratorHarness.Run($$"""
+            {{GeneratorHarness.Header}}
+            namespace Demo;
+            public static partial class Sample
+            {
+                [GenerateWhitespaceMethod("{{GeneratorHarness.PrintA}}")]
+                public static partial double Broken<T>() where T : class, IDisposable;
+            }
+            """);
+        await Assert.That(diagnostics.Any(
+            static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error))
+            .IsTrue();
+        await Assert.That(output.GetDiagnostics().Where(
+            static diagnostic => diagnostic.Id is "CS0761" or "CS8667")).IsEmpty();
+        GeneratorHarness.Emit(output);
     }
 
     [Test]

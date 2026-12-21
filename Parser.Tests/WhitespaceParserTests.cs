@@ -346,25 +346,6 @@ public sealed class WhitespaceParserTests
     }
 
     [Test]
-    public async Task EncodeTokens_MapsEachTokenThroughAlphabet()
-    {
-        WhitespaceToken[] tokens =
-        [
-            WhitespaceToken.Space, WhitespaceToken.Tab,
-            WhitespaceToken.Linefeed, WhitespaceToken.Space,
-        ];
-        await Assert.That(WhitespaceProgram.EncodeTokens(tokens, WhitespaceAlphabet.Stl))
-            .IsEqualTo("STLS");
-        await Assert.That(WhitespaceProgram.EncodeTokens([], WhitespaceAlphabet.Stl))
-            .IsEqualTo(string.Empty);
-        var bracket = WhitespaceAlphabet.Create("[S]", "[T]", "[L]");
-        await Assert.That(WhitespaceProgram.EncodeTokens(tokens, bracket))
-            .IsEqualTo("[S][T][L][S]");
-        Assert.Throws<ArgumentOutOfRangeException>(() =>
-            WhitespaceProgram.EncodeTokens([(WhitespaceToken)99], WhitespaceAlphabet.Stl));
-    }
-
-    [Test]
     public async Task Parse_DuplicateLabel_ReportsSecondMarkPosition()
     {
         // mark S, push 1, mark S again: the error points at the

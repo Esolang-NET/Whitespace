@@ -1,6 +1,5 @@
 using System.Collections.ObjectModel;
 using System.Numerics;
-using System.Text;
 
 namespace Esolang.Whitespace.Parser;
 
@@ -306,13 +305,6 @@ public sealed class WhitespaceProgram
     /// <returns>Formatted source without comments.</returns>
     public string Format(WhitespaceAlphabet? alphabet = null)
         => WhitespaceParser.Format(this, alphabet ?? WhitespaceAlphabet.Raw);
-
-    internal static string EncodeTokens(IEnumerable<WhitespaceToken> tokens, WhitespaceAlphabet alphabet)
-    {
-        var builder = new StringBuilder();
-        foreach (var token in tokens) builder.Append(alphabet[token]);
-        return builder.ToString();
-    }
 }
 
 /// <summary>A Whitespace parse error with source position.</summary>
