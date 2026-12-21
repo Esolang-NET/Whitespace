@@ -150,8 +150,11 @@ public sealed class WhitespaceMethodGeneratorTests
             """);
         await Assert.That(diagnostics.Where(static d => d.Severity == DiagnosticSeverity.Error))
             .IsEmpty();
+        // output-number appends Environment.NewLine.
+#pragma warning disable RS1035 // The expected newline is the platform one the generated code uses.
         await Assert.That(Invoke(Emit(output), "Demo.Sample", "Factorial"))
-            .IsEqualTo("3628800\n");
+            .IsEqualTo("3628800" + Environment.NewLine);
+#pragma warning restore RS1035
     }
 
     [Test]
