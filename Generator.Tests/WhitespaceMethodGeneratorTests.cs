@@ -1,5 +1,4 @@
 using System.Collections.Immutable;
-using Basic.Reference.Assemblies;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.Text;
@@ -24,7 +23,7 @@ public sealed class WhitespaceMethodGeneratorTests
         var compilation = CSharpCompilation.Create(
             "GeneratorTests",
             [syntaxTree],
-            Net110.References.All,
+            GeneratorHarness.References,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         GeneratorDriver driver = CSharpGeneratorDriver.Create(
             [new MethodGenerator().AsSourceGenerator()],

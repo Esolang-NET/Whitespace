@@ -117,7 +117,7 @@ static class GeneratorHarness
         return [.. referenceList];
     }
 
-    static readonly ImmutableArray<MetadataReference> References = CreateReferences();
+    public static readonly ImmutableArray<MetadataReference> References = CreateReferences();
 
     public static (Compilation Output, ImmutableArray<Diagnostic> Diagnostics, string? Generated)
         Run(
