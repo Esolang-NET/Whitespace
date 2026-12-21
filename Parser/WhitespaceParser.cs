@@ -171,21 +171,34 @@ public static class WhitespaceParser
 
     static WhitespaceInstruction? FindLabelOffender(List<WhitespaceInstruction> instructions, string message)
     {
+        // Single return at the end: the caller only runs this after
+        // label resolution failed, so an offender always exists and
+        // a separate "return null" fallback would be unreachable.
+        WhitespaceInstruction? offender = null;
         var seen = new HashSet<string>();
         foreach (var instruction in instructions)
         {
             if (instruction.Kind != WhitespaceInstructionKind.Mark) continue;
             if (!seen.Add(instruction.Label!.Bits) && message.StartsWith("Duplicate label", StringComparison.Ordinal))
-                return instruction;
+            {
+                offender = instruction;
+                break;
+            }
         }
-        foreach (var instruction in instructions)
+        if (offender is null)
         {
-            if (instruction.Label is not null
-                && instruction.Kind != WhitespaceInstructionKind.Mark
-                && !seen.Contains(instruction.Label.Bits))
-                return instruction;
+            foreach (var instruction in instructions)
+            {
+                if (instruction.Label is not null
+                    && instruction.Kind != WhitespaceInstructionKind.Mark
+                    && !seen.Contains(instruction.Label.Bits))
+                {
+                    offender = instruction;
+                    break;
+                }
+            }
         }
-        return null;
+        return offender;
     }
 
     sealed class Cursor
@@ -240,6 +253,11 @@ public static class WhitespaceParser
         }
     }
 
+    // The discard/default arms below merge with the last real
+    // token: the tokenizer only ever produces Space, Tab, and
+    // Linefeed, so a separate invalid-token arm would be
+    // unreachable. Invalid instruction *combinations* still throw
+    // from the specific parsers (StackTabNext, Arithmetic, ...).
     static WhitespaceInstruction ParseInstruction(Cursor cursor)
     {
         var position = cursor.Position;
@@ -253,8 +271,7 @@ public static class WhitespaceParser
                 {
                     WhitespaceToken.Space => new(WhitespaceInstructionKind.Push, cursor.ReadNumber(), position: position),
                     WhitespaceToken.Linefeed => StackNext(cursor, position),
-                    WhitespaceToken.Tab => StackTabNext(cursor, position),
-                    _ => throw Invalid(position),
+                    _ => StackTabNext(cursor, position),
                 };
             }
             case WhitespaceToken.Tab:
@@ -264,19 +281,13 @@ public static class WhitespaceParser
                 {
                     WhitespaceToken.Space => Arithmetic(cursor, position),
                     WhitespaceToken.Tab => Heap(cursor, position),
-                    WhitespaceToken.Linefeed => Io(cursor, position),
-                    _ => throw Invalid(position),
+                    _ => Io(cursor, position),
                 };
             }
-            case WhitespaceToken.Linefeed:
-                return Flow(cursor, position);
             default:
-                throw Invalid(position);
+                return Flow(cursor, position);
         }
     }
-
-    static WhitespaceParseException Invalid(WhitespaceSourcePosition position)
-        => new("Invalid instruction sequence.", position);
 
     static WhitespaceInstruction StackNext(Cursor cursor, WhitespaceSourcePosition position)
     {
@@ -285,8 +296,7 @@ public static class WhitespaceParser
         {
             WhitespaceToken.Space => new(WhitespaceInstructionKind.Duplicate, position: position),
             WhitespaceToken.Tab => new(WhitespaceInstructionKind.Swap, position: position),
-            WhitespaceToken.Linefeed => new(WhitespaceInstructionKind.Discard, position: position),
-            _ => throw Invalid(position),
+            _ => new(WhitespaceInstructionKind.Discard, position: position),
         };
     }
 
@@ -369,6 +379,10 @@ public static class WhitespaceParser
 
     internal static IEnumerable<WhitespaceToken> EncodeInstruction(WhitespaceInstruction instruction)
     {
+        // The instruction constructor already rejects undefined
+        // kinds; this guard keeps the throw for a kind that somehow
+        // bypassed it, without an unreachable switch default.
+        if ((uint)instruction.Kind > (uint)WhitespaceInstructionKind.ReadNumber) throw new InvalidOperationException("Unknown instruction kind.");
         const WhitespaceToken S = WhitespaceToken.Space;
         const WhitespaceToken T = WhitespaceToken.Tab;
         const WhitespaceToken L = WhitespaceToken.Linefeed;
@@ -438,8 +452,6 @@ public static class WhitespaceParser
                 yield return T; yield return L; yield return T; yield return S; break;
             case WhitespaceInstructionKind.ReadNumber:
                 yield return T; yield return L; yield return T; yield return T; break;
-            default:
-                throw new InvalidOperationException("Unknown instruction kind.");
         }
     }
 

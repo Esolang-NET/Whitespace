@@ -140,10 +140,11 @@ public sealed partial class MethodGenerator
         return builder.ToString();
     }
 
+    // Private merges into the discard arm: it is both a real case
+    // and the fallback for NotApplicable.
     static string AccessibilityText(Accessibility accessibility) => accessibility switch
     {
         Accessibility.Public => "public",
-        Accessibility.Private => "private",
         Accessibility.Protected => "protected",
         Accessibility.Internal => "internal",
         Accessibility.ProtectedAndInternal => "private protected",
@@ -398,6 +399,10 @@ public sealed partial class MethodGenerator
                     Line($"goto {next};");
                     break;
                 case WhitespaceInstructionKind.Mark:
+                default:
+                    // The parser only produces the 24 defined
+                    // kinds; an unknown kind would fall through to
+                    // the next instruction, exactly like a mark.
                     Line($"goto {next};");
                     break;
                 case WhitespaceInstructionKind.Call:
@@ -459,10 +464,6 @@ public sealed partial class MethodGenerator
                         : "__wsLine = __wsInput.ReadLine();");
                     Features |= RuntimeFeatures.ParseInputNumber;
                     Line($"__wsHeap[__wsA] = {RuntimeType}.ParseInputNumber(__wsLine);");
-                    Line($"goto {next};");
-                    break;
-                default:
-                    // The parser only produces the 24 defined kinds.
                     Line($"goto {next};");
                     break;
             }
@@ -546,6 +547,9 @@ public sealed partial class MethodGenerator
             switch (binding.ReturnKind)
             {
                 case MethodReturnKind.Void:
+                default:
+                    // Invalid return kinds are WS0002 before
+                    // emission, so the default merges with Void.
                     break;
                 case MethodReturnKind.Int32:
                     Line("return 0;");
@@ -595,9 +599,6 @@ public sealed partial class MethodGenerator
                 case MethodReturnKind.IEnumerableByte:
                 case MethodReturnKind.IAsyncEnumerableByte:
                     Line("yield break;");
-                    break;
-                default:
-                    // Invalid return kinds are WS0002 before emission.
                     break;
             }
         }

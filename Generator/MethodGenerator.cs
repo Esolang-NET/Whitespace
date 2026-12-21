@@ -560,20 +560,26 @@ public sealed partial class MethodGenerator : IIncrementalGenerator
             : (DiagnosticDescriptors.NotSupportParameterPattern, location,
                 new object[] { methodSymbol.Name });
 
-    static string InputKindName(MethodInputKind kind) => kind switch
+    // The empty name is the None/unbound fallback; it is the
+    // initial value instead of a switch arm, because the duplicate
+    // diagnostics that call these only fire for a bound kind
+    // (the same shape as Brainfuck's InputKindName).
+    static string InputKindName(MethodInputKind kind)
     {
-        MethodInputKind.String => "string",
-        MethodInputKind.TextReader => "System.IO.TextReader",
-        MethodInputKind.PipeReader => "System.IO.Pipelines.PipeReader",
-        _ => string.Empty,
-    };
+        var name = string.Empty;
+        if (kind == MethodInputKind.String) name = "string";
+        else if (kind == MethodInputKind.TextReader) name = "System.IO.TextReader";
+        else if (kind == MethodInputKind.PipeReader) name = "System.IO.Pipelines.PipeReader";
+        return name;
+    }
 
-    static string OutputKindName(MethodOutputKind kind) => kind switch
+    static string OutputKindName(MethodOutputKind kind)
     {
-        MethodOutputKind.TextWriter => "System.IO.TextWriter",
-        MethodOutputKind.PipeWriter => "System.IO.Pipelines.PipeWriter",
-        _ => string.Empty,
-    };
+        var name = string.Empty;
+        if (kind == MethodOutputKind.TextWriter) name = "System.IO.TextWriter";
+        else if (kind == MethodOutputKind.PipeWriter) name = "System.IO.Pipelines.PipeWriter";
+        return name;
+    }
 
     // The nearest scope that carries any alphabet specification wins
     // as a whole; scopes are never composed. A WhitespaceDefaults

@@ -200,34 +200,43 @@ public sealed class WhitespaceInstruction
         => new(Kind, Number, Label, Position) { TargetIndex = target };
 
     /// <summary>Stable kebab-case command name used in step reporting.</summary>
-    public string CommandName => Kind switch
+    public string CommandName
     {
-        WhitespaceInstructionKind.Push => "push",
-        WhitespaceInstructionKind.Duplicate => "duplicate",
-        WhitespaceInstructionKind.Copy => "copy",
-        WhitespaceInstructionKind.Swap => "swap",
-        WhitespaceInstructionKind.Discard => "discard",
-        WhitespaceInstructionKind.Slide => "slide",
-        WhitespaceInstructionKind.Add => "add",
-        WhitespaceInstructionKind.Subtract => "subtract",
-        WhitespaceInstructionKind.Multiply => "multiply",
-        WhitespaceInstructionKind.Divide => "divide",
-        WhitespaceInstructionKind.Modulo => "modulo",
-        WhitespaceInstructionKind.Store => "store",
-        WhitespaceInstructionKind.Retrieve => "retrieve",
-        WhitespaceInstructionKind.Mark => "mark",
-        WhitespaceInstructionKind.Call => "call",
-        WhitespaceInstructionKind.Jump => "jump",
-        WhitespaceInstructionKind.JumpIfZero => "jump-if-zero",
-        WhitespaceInstructionKind.JumpIfNegative => "jump-if-negative",
-        WhitespaceInstructionKind.Return => "return",
-        WhitespaceInstructionKind.End => "end",
-        WhitespaceInstructionKind.OutputChar => "output-char",
-        WhitespaceInstructionKind.OutputNumber => "output-number",
-        WhitespaceInstructionKind.ReadChar => "read-char",
-        WhitespaceInstructionKind.ReadNumber => "read-number",
-        _ => throw new InvalidOperationException("Unknown instruction kind."),
-    };
+        get
+        {
+            // The constructor rejects undefined kinds; the guard
+            // keeps the throw without an unreachable switch arm,
+            // and the discard arm below is ReadNumber.
+            if ((uint)Kind > (uint)WhitespaceInstructionKind.ReadNumber) throw new InvalidOperationException("Unknown instruction kind.");
+            return Kind switch
+            {
+                WhitespaceInstructionKind.Push => "push",
+                WhitespaceInstructionKind.Duplicate => "duplicate",
+                WhitespaceInstructionKind.Copy => "copy",
+                WhitespaceInstructionKind.Swap => "swap",
+                WhitespaceInstructionKind.Discard => "discard",
+                WhitespaceInstructionKind.Slide => "slide",
+                WhitespaceInstructionKind.Add => "add",
+                WhitespaceInstructionKind.Subtract => "subtract",
+                WhitespaceInstructionKind.Multiply => "multiply",
+                WhitespaceInstructionKind.Divide => "divide",
+                WhitespaceInstructionKind.Modulo => "modulo",
+                WhitespaceInstructionKind.Store => "store",
+                WhitespaceInstructionKind.Retrieve => "retrieve",
+                WhitespaceInstructionKind.Mark => "mark",
+                WhitespaceInstructionKind.Call => "call",
+                WhitespaceInstructionKind.Jump => "jump",
+                WhitespaceInstructionKind.JumpIfZero => "jump-if-zero",
+                WhitespaceInstructionKind.JumpIfNegative => "jump-if-negative",
+                WhitespaceInstructionKind.Return => "return",
+                WhitespaceInstructionKind.End => "end",
+                WhitespaceInstructionKind.OutputChar => "output-char",
+                WhitespaceInstructionKind.OutputNumber => "output-number",
+                WhitespaceInstructionKind.ReadChar => "read-char",
+                _ => "read-number",
+            };
+        }
+    }
 
     /// <inheritdoc/>
     public override string ToString()
