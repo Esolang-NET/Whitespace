@@ -17,6 +17,11 @@ The format is based on Keep a Changelog.
   were published for either tool; only the RID-less pointer package
   (which has no implementation files) still packs without symbols.
 
+- CI: the coverage job now adds the GitHub Packages NuGet
+  source like the other jobs, so it can restore a
+  just-released Abstractions version before NuGet.org
+  promotion.
+
 ### Changed
 
 - Version set to `4.1.1`. The `Esolang.Generator.Abstractions`,
