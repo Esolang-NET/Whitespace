@@ -6,13 +6,6 @@ The format is based on Keep a Changelog.
 
 ## [Unreleased]
 
-### Changed
-
-- README: added a "See also" section linking the official
-  Whitespace tutorial (mirror) and the Esolangs wiki page, and
-  linked the reference implementation from the Semantics section,
-  matching the sibling language repositories.
-
 ## [4.1.0] - 2026-12-21
 
 ### Added
@@ -36,6 +29,13 @@ Initial Whitespace implementation, aligned with the Esolang-NET
 - `dotnet-whitespace-mcp`: MCP server with `whitespace_run` and
   `whitespace_step`, custom-alphabet arguments, and the same
   limits as the other Esolang-NET MCP servers.
+
+### Changed
+
+- README: added a "See also" section linking the official
+  Whitespace tutorial (mirror) and the Esolangs wiki page, and
+  linked the reference implementation from the Semantics section,
+  matching the sibling language repositories.
 
 [Unreleased]: https://github.com/Esolang-NET/Whitespace/compare/v4.1.0...HEAD
 [4.1.0]: https://github.com/Esolang-NET/Whitespace/tree/v4.1.0
