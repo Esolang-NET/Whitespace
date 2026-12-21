@@ -801,7 +801,8 @@ public sealed class ConvertAndConsoleCoverageTests
         var number = await Ws.RunCliAsync(
             ["--syntax", "stl", "--source", Ws.EchoNumber], input: "42\n");
         await Assert.That(number.ExitCode).IsEqualTo(0);
-        await Assert.That(number.Output).IsEqualTo("42\n");
+        // Console output-number writes Environment.NewLine.
+        await Assert.That(number.Output).IsEqualTo("42" + Environment.NewLine);
 
         // Console reads past the end store NUL / zero.
         var eofChar = await Ws.RunCliAsync(
@@ -810,7 +811,7 @@ public sealed class ConvertAndConsoleCoverageTests
 
         var eofNumber = await Ws.RunCliAsync(
             ["--syntax", "stl", "--source", Ws.EchoNumber], input: "");
-        await Assert.That(eofNumber.Output).IsEqualTo("0\n");
+        await Assert.That(eofNumber.Output).IsEqualTo("0" + Environment.NewLine);
 
         // path and --source together in console form.
         var path = Ws.TempFile(Ws.ToRaw(Ws.PrintA));

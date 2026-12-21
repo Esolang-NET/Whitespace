@@ -405,7 +405,7 @@ public sealed class GeneratorShapeTests
                 public partial class ClassSample<T> { }
                 public enum EnumSample { A }
                 """)],
-            Basic.Reference.Assemblies.Net110.References.All);
+            GeneratorHarness.References);
         INamedTypeSymbol Type(string name)
             => compilation.GetTypeByMetadataName("Demo." + name)!;
 
