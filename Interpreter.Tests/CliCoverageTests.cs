@@ -811,7 +811,7 @@ public sealed class ConvertAndConsoleCoverageTests
 
         var eofNumber = await Ws.RunCliAsync(
             ["--syntax", "stl", "--source", Ws.EchoNumber], input: "");
-        await Assert.That(eofNumber.Output).IsEqualTo("0\n");
+        await Assert.That(eofNumber.Output).IsEqualTo("0" + Environment.NewLine);
 
         // path and --source together in console form.
         var path = Ws.TempFile(Ws.ToRaw(Ws.PrintA));
