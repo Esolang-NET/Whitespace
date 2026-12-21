@@ -3,9 +3,9 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <LangVersion>15</LangVersion>
-    <AssemblyVersion>4.1.0.0</AssemblyVersion>
-    <FileVersion>4.1.0.0</FileVersion>
-    <VersionPrefix>4.1.0</VersionPrefix>
+    <AssemblyVersion>4.1.1.0</AssemblyVersion>
+    <FileVersion>4.1.1.0</FileVersion>
+    <VersionPrefix>4.1.1</VersionPrefix>
     <PackageProjectUrl>https://github.com/Esolang-NET/Whitespace/</PackageProjectUrl>
     <RepositoryUrl>https://github.com/Esolang-NET/Whitespace.git</RepositoryUrl>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
