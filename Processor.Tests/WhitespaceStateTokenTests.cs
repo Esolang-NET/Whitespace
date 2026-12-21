@@ -158,7 +158,7 @@ public sealed class WhitespaceStateTokenTests
     {
         var writer = new StateTokenPayloadWriter();
         writePayload(writer);
-        return StateTokenFormat.Encode(language, includeSource, writer.ToArray());
+        return StateTokenFormat.Encode(language, includeSource, writer.WrittenSpan);
     }
 
     static void WriteBody(
@@ -197,7 +197,7 @@ public sealed class WhitespaceStateTokenTests
         Action<StateTokenPayloadWriter>? writeCollections = null)
         => CraftToken(writer =>
         {
-            writer.WriteString(source);
+            writer.WriteString(source.AsSpan());
             WriteBody(writer, programCounter, steps, inputConsumed,
                 inputClosed, lastInstructionIndex, writeCollections);
         });
@@ -291,7 +291,7 @@ public sealed class WhitespaceStateTokenTests
         var token = CraftToken(
             writer =>
             {
-                writer.WriteString(CraftedSource);
+                writer.WriteString(CraftedSource.AsSpan());
                 WriteBody(writer);
             },
             language: StateTokenLanguage.Brainfuck);
@@ -309,16 +309,16 @@ public sealed class WhitespaceStateTokenTests
         })
         {
             var writer = new StateTokenPayloadWriter();
-            writer.WriteString(CraftedSource);
+            writer.WriteString(CraftedSource.AsSpan());
             WriteBody(writer);
             var envelope = StateTokenFormat.EncodeEnvelope(
-                StateTokenLanguage.Whitespace, true, writer.ToArray());
+                StateTokenLanguage.Whitespace, true, writer.WrittenSpan);
             envelope[2] = version;
             var crc = StateTokenFormat.Crc32(envelope.AsSpan(0, envelope.Length - 4));
             BinaryPrimitives.WriteUInt32LittleEndian(
                 envelope.AsSpan(envelope.Length - 4), crc);
             await AssertDecodeFailsAsync(
-                StateTokenBase58.Encode(envelope), null, "version is not supported");
+                StateTokenBase58.Encode(envelope.AsSpan()), null, "version is not supported");
         }
     }
 
@@ -445,22 +445,22 @@ public sealed class WhitespaceStateTokenTests
             CraftEmbedded(lastInstructionIndex: -2),
             CraftEmbedded(lastInstructionIndex: 2),    // == instruction count
             // Truncated at each header field boundary.
-            CraftToken(writer => writer.WriteString(CraftedSource)),
+            CraftToken(writer => writer.WriteString(CraftedSource.AsSpan())),
             CraftToken(writer =>
             {
-                writer.WriteString(CraftedSource);
+                writer.WriteString(CraftedSource.AsSpan());
                 writer.WriteUnsigned(0);
             }),
             CraftToken(writer =>
             {
-                writer.WriteString(CraftedSource);
+                writer.WriteString(CraftedSource.AsSpan());
                 writer.WriteUnsigned(0);
                 writer.WriteUnsigned(0);
                 writer.WriteUnsigned(0);
             }),
             CraftToken(writer =>
             {
-                writer.WriteString(CraftedSource);
+                writer.WriteString(CraftedSource.AsSpan());
                 writer.WriteUnsigned(0);
                 writer.WriteUnsigned(0);
                 writer.WriteUnsigned(0);
@@ -571,7 +571,7 @@ public sealed class WhitespaceStateTokenTests
     {
         var token = CraftToken(writer =>
         {
-            writer.WriteString(CraftedSource);
+            writer.WriteString(CraftedSource.AsSpan());
             WriteBody(writer);
             writer.WriteUnsigned(0);
         });

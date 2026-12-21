@@ -3,7 +3,7 @@
 ## 4.1.0-alpha.1 (unreleased)
 
 Initial Whitespace implementation, aligned with the Esolang-NET
-4.1.0 line (requires Esolang Abstractions 4.1.0-alpha.1):
+4.1.0 line (requires Esolang Abstractions 4.1.0-alpha.2):
 
 - `Esolang.Whitespace.Parser`: Whitespace 0.3 parser/formatter,
   Raw/Stl/Symbols alphabets plus custom multi-character alphabets
@@ -11,7 +11,8 @@ Initial Whitespace implementation, aligned with the Esolang-NET
   labels, source positions.
 - `Esolang.Whitespace.Processor`: execution engine with step
   events, resource limits, resumable state, and state tokens
-  (`StateTokenLanguage.Whitespace`, canonical STL source embedded).
+  (`StateTokenLanguage.Whitespace`, canonical STL source embedded;
+  issued and decoded through the Abstractions span codec forms).
 - `Esolang.Whitespace.Generator`: goto-flat source generation,
   `WhitespaceDefaultsAttribute` common configuration
   (method > type > assembly > Stl), AdditionalFiles `.ws` support.

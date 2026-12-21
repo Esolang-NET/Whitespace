@@ -1,5 +1,6 @@
 using Esolang.Processor;
 using Esolang.Whitespace.Parser;
+using System.Buffers;
 using System.Numerics;
 using System.Security.Cryptography;
 using System.Text;
@@ -46,8 +47,34 @@ public static class WhitespaceStateToken
     public static byte[] ComputeSourceHash(string canonicalSource)
     {
         ArgumentNullException.ThrowIfNull(canonicalSource);
-        var bytes = Encoding.UTF8.GetBytes("whitespace-stl\0" + canonicalSource);
-        return SHA256.HashData(bytes)[..SourceHashLength];
+        var result = new byte[SourceHashLength];
+        ComputeSourceHash(canonicalSource.AsSpan(), result);
+        return result;
+    }
+
+    // Writes the first SourceHashLength hash bytes into destination
+    // so the issue/decode paths need no intermediate byte[].
+    static void ComputeSourceHash(ReadOnlySpan<char> canonicalSource, Span<byte> destination)
+    {
+        // Hash the format tag and source straight from spans into a
+        // rented buffer instead of concatenating a string and
+        // allocating its UTF-8 form; the hashed bytes are unchanged.
+        var tag = "whitespace-stl\0"u8;
+        var byteCount = checked(tag.Length + Encoding.UTF8.GetByteCount(canonicalSource));
+        var buffer = ArrayPool<byte>.Shared.Rent(byteCount);
+        try
+        {
+            tag.CopyTo(buffer);
+            var written = tag.Length
+                + Encoding.UTF8.GetBytes(canonicalSource, buffer.AsSpan(tag.Length));
+            Span<byte> hash = stackalloc byte[SHA256.HashSizeInBytes];
+            SHA256.HashData(buffer.AsSpan(0, written), hash);
+            hash[..SourceHashLength].CopyTo(destination);
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer);
+        }
     }
 
     /// <summary>Issues a token for a context boundary.</summary>
@@ -86,9 +113,15 @@ public static class WhitespaceStateToken
 
         var writer = new StateTokenPayloadWriter();
         if (includeSource)
-            writer.WriteString(source);
+        {
+            writer.WriteString(source.AsSpan());
+        }
         else
-            writer.WriteRawBytes(ComputeSourceHash(source));
+        {
+            Span<byte> hash = stackalloc byte[SourceHashLength];
+            ComputeSourceHash(source.AsSpan(), hash);
+            writer.WriteRawBytes(hash);
+        }
         writer.WriteUnsigned((ulong)state.ProgramCounter);
         writer.WriteUnsigned((ulong)state.Steps);
         writer.WriteUnsigned((ulong)inputConsumed);
@@ -107,7 +140,9 @@ public static class WhitespaceStateToken
         foreach (var address in state.CallStack)
             writer.WriteUnsigned((ulong)address);
 
-        var payload = writer.ToArray();
+        // Issue straight from the writer's buffer; the span forms
+        // produce byte-identical tokens without the ToArray() copy.
+        var payload = writer.WrittenSpan;
         if (payload.Length > StateTokenFormat.MaxPayloadLength)
         {
             unavailableReason = $"State payload of {payload.Length} bytes exceeds the limit of {StateTokenFormat.MaxPayloadLength} bytes.";
@@ -124,7 +159,7 @@ public static class WhitespaceStateToken
         // below MaxTokenLength, so the length check is defensive;
         // it stays as a ternary (the Funge codec's shape) instead
         // of an unreachable branch.
-        var encoded = StateTokenBase58.Encode(envelope, cancellationToken);
+        var encoded = StateTokenBase58.Encode(envelope.AsSpan(), cancellationToken);
         token = encoded.Length <= StateTokenFormat.MaxTokenLength ? encoded : null;
         unavailableReason = token is null ? "Encoded state token exceeds the maximum token length." : null;
         return token is not null;
@@ -155,7 +190,7 @@ public static class WhitespaceStateToken
         snapshot = null;
         error = string.Empty;
         if (!StateTokenFormat.TryDecode(
-                token, StateTokenLanguage.Whitespace,
+                token.AsSpan(), StateTokenLanguage.Whitespace,
                 out var payload, out var sourceEmbedded, out _, out var formatError,
                 cancellationToken))
         {
@@ -169,7 +204,7 @@ public static class WhitespaceStateToken
             return false;
         }
 
-        var reader = new StateTokenPayloadReader(payload);
+        var reader = new StateTokenPayloadReader(payload.AsMemory());
         string source;
         if (sourceEmbedded)
         {
@@ -203,7 +238,9 @@ public static class WhitespaceStateToken
                 error = "Supplied source exceeds the length limit.";
                 return false;
             }
-            if (!hash.AsSpan().SequenceEqual(ComputeSourceHash(suppliedCanonicalSource)))
+            Span<byte> expectedHash = stackalloc byte[SourceHashLength];
+            ComputeSourceHash(suppliedCanonicalSource.AsSpan(), expectedHash);
+            if (!hash.AsSpan().SequenceEqual(expectedHash))
             {
                 error = "Supplied source does not match the state token source hash.";
                 return false;
