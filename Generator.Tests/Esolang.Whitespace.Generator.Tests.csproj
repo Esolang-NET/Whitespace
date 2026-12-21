@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFrameworks Condition="'$(OS)' == 'Windows_NT'">net48;net10.0;net11.0</TargetFrameworks>
+    <TargetFrameworks Condition="'$(OS)' != 'Windows_NT'">net10.0;net11.0</TargetFrameworks>
+    <AssemblyName>Whitespace.Generator.Tests</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Basic.Reference.Assemblies.Net110" />
+    <PackageReference Include="Basic.Reference.Assemblies.Net100" />
+    <PackageReference Include="Basic.Reference.Assemblies.Net472" />
+    <PackageReference Include="Microsoft.Extensions.Logging" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(TargetFramework)' == 'net48'">
+    <PackageReference Include="System.Linq.AsyncEnumerable" />
+    <PackageReference Include="System.IO.Pipelines" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Generator\Esolang.Whitespace.Generator.csproj" />
+  </ItemGroup>
+
+  <!-- Generated-code coverage probe: net11.0 only, matching the CI
+       coverage job. The probe assembly contains the emitted runtime
+       compiled with a PDB so the collector can measure it. -->
+  <ItemGroup Condition="'$(TargetFramework)' == 'net11.0'">
+    <ProjectReference Include="..\Generator.CoverageProbe\Esolang.Whitespace.Generator.CoverageProbe.csproj" />
+  </ItemGroup>
+
+</Project>

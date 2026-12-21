@@ -1,0 +1,63 @@
+<Project>
+  <!-- The generator matches SourcePath against the
+       WhitespaceLogicalPath metadata of the AdditionalFiles items
+       created below, so make that metadata visible to the compiler
+       as analyzer config options. -->
+  <ItemGroup>
+    <CompilerVisibleItemMetadata Include="AdditionalFiles" MetadataName="WhitespaceLogicalPath" />
+  </ItemGroup>
+
+  <!-- Item preparation runs on every build (no Inputs/Outputs) so the
+       AdditionalFiles items and their WhitespaceLogicalPath metadata
+       are always present for editorconfig generation and compilation,
+       even when the copy target below is skipped as up-to-date. -->
+  <Target Name="_PrepareWhitespaceAdditionalFiles"
+          BeforeTargets="GenerateMSBuildEditorConfigFileCore;CoreCompile"
+          Condition="'@(WhitespaceProgram)' != ''">
+    <ItemGroup>
+      <_WhitespaceGeneratedFile Include="@(WhitespaceProgram)">
+        <!-- Keep the relative directory so same-named sources in
+             different directories do not overwrite each other in the
+             intermediate directory, and record it as the default
+             logical path the generator matches SourcePath against. -->
+        <WhitespaceRelativeDir>%(RelativeDir)</WhitespaceRelativeDir>
+        <WhitespaceLogicalPath Condition="'%(WhitespaceProgram.WhitespaceLogicalPath)' == ''">%(RelativeDir)%(Filename)%(Extension)</WhitespaceLogicalPath>
+        <WhitespaceLogicalPath Condition="'%(WhitespaceProgram.WhitespaceLogicalPath)' != ''">%(WhitespaceProgram.WhitespaceLogicalPath)</WhitespaceLogicalPath>
+      </_WhitespaceGeneratedFile>
+      <!-- Neutralize '..' segments and drive-letter colons in the
+           relative directory only, so a source above the project
+           directory (or given by absolute path) cannot make the copy
+           escape the intermediate output directory. The intermediate
+           path itself is never rewritten. -->
+      <_WhitespaceGeneratedFile Update="@(_WhitespaceGeneratedFile)"
+          Condition="$([System.String]::Copy('%(_WhitespaceGeneratedFile.WhitespaceRelativeDir)').Contains('..')) or $([System.String]::Copy('%(_WhitespaceGeneratedFile.WhitespaceRelativeDir)').Contains(':'))">
+        <WhitespaceRelativeDir>$([System.String]::Copy('%(_WhitespaceGeneratedFile.WhitespaceRelativeDir)').Replace('../','__/').Replace('..\','__\').Replace(':','_'))</WhitespaceRelativeDir>
+      </_WhitespaceGeneratedFile>
+      <_WhitespaceGeneratedFile Update="@(_WhitespaceGeneratedFile)">
+        <GeneratedPath>$(IntermediateOutputPath)WhitespaceGenerated/%(_WhitespaceGeneratedFile.WhitespaceRelativeDir)%(_WhitespaceGeneratedFile.Filename)%(_WhitespaceGeneratedFile.Extension).ws.txt</GeneratedPath>
+      </_WhitespaceGeneratedFile>
+      <!-- The transform carries the WhitespaceLogicalPath metadata over. -->
+      <AdditionalFiles Include="@(_WhitespaceGeneratedFile->'%(GeneratedPath)')" />
+    </ItemGroup>
+  </Target>
+
+  <Target Name="GenerateWhitespaceAdditionalFiles"
+          BeforeTargets="GenerateMSBuildEditorConfigFileCore;CoreCompile"
+          DependsOnTargets="_PrepareWhitespaceAdditionalFiles"
+          Condition="'@(_WhitespaceGeneratedFile)' != ''"
+          Inputs="@(_WhitespaceGeneratedFile)"
+          Outputs="@(_WhitespaceGeneratedFile->'%(GeneratedPath)')">
+
+    <MakeDir Directories="$(IntermediateOutputPath)WhitespaceGenerated" />
+
+    <!-- Copy .ws source as AdditionalText verbatim (text only, no encoding) -->
+    <Copy SourceFiles="%(_WhitespaceGeneratedFile.FullPath)"
+          DestinationFiles="%(_WhitespaceGeneratedFile.GeneratedPath)" />
+  </Target>
+
+  <ItemGroup Condition="'$(MSBuildThisPackageRoot)' != ''">
+    <Analyzer Include="$(MSBuildThisPackageRoot)analyzers/dotnet/cs/Esolang.Whitespace.Generator.dll" />
+    <Analyzer Include="$(MSBuildThisPackageRoot)analyzers/dotnet/cs/Esolang.Whitespace.Parser.dll" />
+    <Analyzer Include="$(MSBuildThisPackageRoot)analyzers/dotnet/cs/Esolang.Generator.Abstractions.dll" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,431 @@
+using Microsoft.CodeAnalysis;
+
+namespace Esolang.Whitespace.Generator.Tests;
+
+// Drives the generator in-process over the supported signature shapes
+// and instruction kinds, so the emission paths (not just the emitted
+// code, which the coverage probe measures) are covered. Each
+// compilation is also emitted to prove the generated code compiles.
+public sealed class GeneratorShapeTests
+{
+    static async Task AssertNoGeneratorErrors(
+        System.Collections.Immutable.ImmutableArray<Diagnostic> diagnostics)
+        => await Assert.That(diagnostics.Where(
+            static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)).IsEmpty();
+
+    [Test]
+    public async Task ReturnShapes_GenerateCompilableCode()
+    {
+        var (output, diagnostics, _) = GeneratorHarness.Run($$"""
+            {{GeneratorHarness.Header}}
+            namespace Demo;
+            public static partial class Sample
+            {
+                [GenerateWhitespaceMethod("{{GeneratorHarness.Hi}}")]
+                public static partial string HiString();
+
+                [GenerateWhitespaceMethod("{{GeneratorHarness.Hi}}")]
+                public static partial string? HiNullable();
+
+                [GenerateWhitespaceMethod("")]
+                public static partial string EmptyString();
+
+                [GenerateWhitespaceMethod("{{GeneratorHarness.NoOutput}}")]
+                public static partial void NoOutputVoid();
+
+                [GenerateWhitespaceMethod("{{GeneratorHarness.NoOutput}}")]
+                public static partial int NoOutputInt();
+
+                [GenerateWhitespaceMethod("{{GeneratorHarness.Hi}}")]
+                public static partial Task<string> HiTask();
+
+                [GenerateWhitespaceMethod("{{GeneratorHarness.Hi}}")]
+                public static partial Task<string?> HiTaskNullable();
+
+                [GenerateWhitespaceMethod("{{GeneratorHarness.NoOutput}}")]
+                public static partial Task NoOutputTask();
+
+                [GenerateWhitespaceMethod("{{GeneratorHarness.NoOutput}}")]
+                public static partial Task<int> NoOutputTaskInt();
+
+                [GenerateWhitespaceMethod("{{GeneratorHarness.Hi}}")]
+                public static partial ValueTask<string> HiValueTask();
+
+                [GenerateWhitespaceMethod("{{GeneratorHarness.Hi}}")]
+                public static partial ValueTask<string?> HiValueTaskNullable();
+
+                [GenerateWhitespaceMethod("{{GeneratorHarness.NoOutput}}")]
+                public static partial ValueTask NoOutputValueTask();
+
+                [GenerateWhitespaceMethod("{{GeneratorHarness.NoOutput}}")]
+                public static partial ValueTask<int> NoOutputValueTaskInt();
+
+                [GenerateWhitespaceMethod("{{GeneratorHarness.Hi}}")]
+                public static partial IEnumerable<byte> HiEnumerable();
+
+                [GenerateWhitespaceMethod("{{GeneratorHarness.Hi}}")]
+                public static partial IAsyncEnumerable<byte> HiAsyncEnumerable(
+                    CancellationToken cancellationToken = default);
+
+                [GenerateWhitespaceMethod("{{GeneratorHarness.Hi}}")]
+                public static partial IAsyncEnumerable<byte> HiAsyncEnumerableExplicit(
+                    [EnumeratorCancellation] CancellationToken cancellationToken = default);
+
+                [GenerateWhitespaceMethod("{{GeneratorHarness.Hi}}")]
+                public static partial IAsyncEnumerable<byte> HiAsyncEnumerableNoToken();
+
+                // Awaited variants: asynchronous I/O through a reader or
+                // a writer parameter.
+                [GenerateWhitespaceMethod("{{GeneratorHarness.EchoChar}}")]
+                public static partial Task<string> EchoTask(TextReader input);
+
+                [GenerateWhitespaceMethod("{{GeneratorHarness.EchoChar}}")]
+                public static partial Task<string?> EchoTaskNullable(TextReader input);
+
+                [GenerateWhitespaceMethod("{{GeneratorHarness.EchoChar}}")]
+                public static partial ValueTask<string> EchoValueTask(TextReader input);
+
+                [GenerateWhitespaceMethod("{{GeneratorHarness.EchoChar}}")]
+                public static partial ValueTask<string?> EchoValueTaskNullable(TextReader input);
+
+                [GenerateWhitespaceMethod("{{GeneratorHarness.Hi}}")]
+                public static partial Task HiWriterTask(TextWriter output);
+
+                [GenerateWhitespaceMethod("{{GeneratorHarness.Hi}}")]
+                public static partial Task<int> HiWriterTaskInt(TextWriter output);
+
+                [GenerateWhitespaceMethod("{{GeneratorHarness.Hi}}")]
+                public static partial ValueTask HiWriterValueTask(TextWriter output);
+
+                [GenerateWhitespaceMethod("{{GeneratorHarness.Hi}}")]
+                public static partial ValueTask<int> HiWriterValueTaskInt(TextWriter output);
+            }
+            """);
+        await AssertNoGeneratorErrors(diagnostics);
+        var assembly = GeneratorHarness.Emit(output);
+        await Assert.That(GeneratorHarness.InvokeStatic(assembly, "Demo.Sample", "HiString"))
+            .IsEqualTo("Hi\n");
+        var task = (Task<string>)GeneratorHarness.InvokeStatic(
+            assembly, "Demo.Sample", "EchoTask", new StringReader("A"))!;
+        await Assert.That(await task).IsEqualTo("A");
+    }
+
+    [Test]
+    public async Task InputOutputShapes_GenerateCompilableCode()
+    {
+        var (output, diagnostics, _) = GeneratorHarness.Run($$"""
+            {{GeneratorHarness.Header}}
+            namespace Demo;
+            public static partial class Sample
+            {
+                [GenerateWhitespaceMethod("{{GeneratorHarness.EchoChar}}")]
+                public static partial string EchoString(string input);
+
+                [GenerateWhitespaceMethod("{{GeneratorHarness.EchoChar}}")]
+                public static partial string EchoTextReader(TextReader input);
+
+                [GenerateWhitespaceMethod("{{GeneratorHarness.EchoChar}}")]
+                public static partial string EchoNullableTextReader(TextReader? input);
+
+                [GenerateWhitespaceMethod("{{GeneratorHarness.EchoChar}}")]
+                public static partial string EchoPipeReader(PipeReader input);
+
+                [GenerateWhitespaceMethod("{{GeneratorHarness.EchoChar}}")]
+                public static partial string EchoNullablePipeReader(PipeReader? input);
+
+                [GenerateWhitespaceMethod("{{GeneratorHarness.EchoNumber}}")]
+                public static partial string EchoNumberString(string input);
+
+                [GenerateWhitespaceMethod("{{GeneratorHarness.ReadBoth}}")]
+                public static partial Task<string> ReadBothTask(
+                    TextReader input, CancellationToken cancellationToken = default);
+
+                [GenerateWhitespaceMethod("{{GeneratorHarness.Hi}}")]
+                public static partial void HiTextWriter(TextWriter output);
+
+                [GenerateWhitespaceMethod("{{GeneratorHarness.Hi}}")]
+                public static partial void HiNullableTextWriter(TextWriter? output);
+
+                [GenerateWhitespaceMethod("{{GeneratorHarness.Hi}}")]
+                public static partial void HiPipeWriter(PipeWriter output);
+
+                [GenerateWhitespaceMethod("{{GeneratorHarness.Hi}}")]
+                public static partial int HiPipeWriterInt(PipeWriter output);
+
+                [GenerateWhitespaceMethod("{{GeneratorHarness.Hi}}")]
+                public static partial Task HiPipeWriterTask(PipeWriter output);
+
+                [GenerateWhitespaceMethod("{{GeneratorHarness.EchoChar}}")]
+                public static partial void EchoReaderWriter(TextReader input, TextWriter output);
+
+                [GenerateWhitespaceMethod("{{GeneratorHarness.EchoChar}}")]
+                public static partial Task EchoPipeReaderWriterTask(
+                    PipeReader input, PipeWriter output,
+                    CancellationToken cancellationToken = default);
+
+                [GenerateWhitespaceMethod("{{GeneratorHarness.EchoChar}}")]
+                public static partial IEnumerable<byte> EchoEnumerable(string input);
+
+                [GenerateWhitespaceMethod("{{GeneratorHarness.EchoChar}}")]
+                public static partial IAsyncEnumerable<byte> EchoAsyncEnumerable(
+                    TextReader input, CancellationToken cancellationToken = default);
+            }
+            """);
+        await AssertNoGeneratorErrors(diagnostics);
+        var assembly = GeneratorHarness.Emit(output);
+        await Assert.That(GeneratorHarness.InvokeStatic(
+            assembly, "Demo.Sample", "EchoString", "Z")).IsEqualTo("Z");
+    }
+
+    [Test]
+    public async Task InstructionKindsAndRuntimeFeatures_GenerateCompilableCode()
+    {
+        // Arithmetic (add/subtract/multiply/divide/modulo), stack
+        // operations (duplicate/copy/swap/discard/slide), heap
+        // store/retrieve, and flow (mark/call/jump/jump-if-zero/
+        // jump-if-negative/return/end with two call targets) between
+        // them use every instruction kind and runtime helper.
+        var (output, diagnostics, generated) = GeneratorHarness.Run($$"""
+            {{GeneratorHarness.Header}}
+            namespace Demo;
+            public static partial class Sample
+            {
+                [GenerateWhitespaceMethod("{{GeneratorHarness.Arithmetic}}")]
+                public static partial string Arithmetic(ILogger logger);
+
+                [GenerateWhitespaceMethod("{{GeneratorHarness.StackOps}}")]
+                public static partial string StackOps();
+
+                [GenerateWhitespaceMethod("{{GeneratorHarness.HeapOps}}")]
+                public static partial string HeapOps();
+
+                [GenerateWhitespaceMethod("{{GeneratorHarness.Flow}}")]
+                public static partial string Flow(CancellationToken cancellationToken = default);
+
+                // Return with no call instruction anywhere: statically
+                // empty call stack.
+                [GenerateWhitespaceMethod("LTL")]
+                public static partial string ReturnWithoutCall();
+
+                // Push literals beyond int and beyond long range.
+                [GenerateWhitespaceMethod("{{GeneratorHarness.BigNumbers}}")]
+                public static partial string BigNumbers();
+            }
+            """);
+        await AssertNoGeneratorErrors(diagnostics);
+        await Assert.That(generated).IsNotNull();
+        foreach (var helper in new[]
+                 {
+                     "Require", "Pop", "CopyValue", "Slide", "Divide", "Modulo",
+                     "PopReturnAddress", "OutputCharText", "LogInstruction",
+                 })
+            await Assert.That(generated!.Contains($" {helper}(")).IsTrue();
+        var assembly = GeneratorHarness.Emit(output);
+        await Assert.That(GeneratorHarness.InvokeStatic(assembly, "Demo.Sample", "Flow", CancellationToken.None))
+            .IsEqualTo("AABC");
+    }
+
+    [Test]
+    public async Task LoggerShapes_GenerateCompilableCode()
+    {
+        var (output, diagnostics, generated) = GeneratorHarness.Run($$"""
+            {{GeneratorHarness.Header}}
+            namespace Demo;
+            public static partial class Sample
+            {
+                [GenerateWhitespaceMethod("{{GeneratorHarness.Hi}}")]
+                public static partial string WithLogger(ILogger logger);
+
+                [GenerateWhitespaceMethod("{{GeneratorHarness.Hi}}")]
+                public static partial string WithGenericLogger(ILogger<object> logger);
+
+                [GenerateWhitespaceMethod("{{GeneratorHarness.EchoChar}}")]
+                public static partial Task<string> EchoWithLogger(
+                    string input, ILogger logger,
+                    CancellationToken cancellationToken = default);
+
+                // Empty program: the logger is never used (WS0020).
+                [GenerateWhitespaceMethod("")]
+                public static partial void EmptyWithLogger(ILogger logger);
+            }
+
+            public partial class FieldLogger(ILogger? logger)
+            {
+                readonly ILogger? logger = logger;
+
+                [GenerateWhitespaceMethod("{{GeneratorHarness.Hi}}")]
+                public partial string Run();
+            }
+
+            public partial class PrimaryConstructorLogger(ILogger<PrimaryConstructorLogger> logger)
+            {
+                [GenerateWhitespaceMethod("{{GeneratorHarness.Hi}}")]
+                public partial string Run();
+            }
+
+            public static partial class StaticFieldLogger
+            {
+                static readonly ILogger? logger = null;
+
+                [GenerateWhitespaceMethod("{{GeneratorHarness.Hi}}")]
+                public static partial string Run();
+            }
+            """);
+        await Assert.That(GeneratorHarness.Ids(diagnostics)).Contains("WS0020");
+        await Assert.That(diagnostics.Where(
+            static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)).IsEmpty();
+        // Instance field loggers are reached through this.; a static
+        // field logger is not.
+        await Assert.That(generated!.Contains("LogInstruction(this.logger")).IsTrue();
+        await Assert.That(generated.Contains("LogInstruction(logger")).IsTrue();
+        GeneratorHarness.Emit(output);
+    }
+
+    [Test]
+    public async Task AccessibilityAndContainingTypes_GenerateCompilableCode()
+    {
+        var (output, diagnostics, _) = GeneratorHarness.Run($$"""
+            {{GeneratorHarness.Header}}
+            namespace Demo;
+            public partial class Instance
+            {
+                [GenerateWhitespaceMethod("{{GeneratorHarness.PrintA}}")]
+                public partial string Public();
+
+                [GenerateWhitespaceMethod("{{GeneratorHarness.PrintA}}")]
+                private partial string Private();
+
+                [GenerateWhitespaceMethod("{{GeneratorHarness.PrintA}}")]
+                protected partial string Protected();
+
+                [GenerateWhitespaceMethod("{{GeneratorHarness.PrintA}}")]
+                internal partial string Internal();
+
+                [GenerateWhitespaceMethod("{{GeneratorHarness.PrintA}}")]
+                protected internal partial string ProtectedInternal();
+
+                [GenerateWhitespaceMethod("{{GeneratorHarness.PrintA}}")]
+                private protected partial string PrivateProtected();
+
+                [GenerateWhitespaceMethod("{{GeneratorHarness.NoOutput}}")]
+                partial void Classic();
+
+                public string RunAll() => Public() + Private() + Protected()
+                    + Internal() + ProtectedInternal() + PrivateProtected();
+            }
+
+            public static partial class Generic
+            {
+                [GenerateWhitespaceMethod("{{GeneratorHarness.PrintA}}")]
+                public static partial string Method<T, U>();
+
+                [GenerateWhitespaceMethod("{{GeneratorHarness.NoOutput}}")]
+                static partial void Classic();
+
+                public static void Run() => Classic();
+            }
+
+            public static partial class Outer<T>
+            {
+                public static partial class Inner
+                {
+                    [GenerateWhitespaceMethod("{{GeneratorHarness.PrintA}}")]
+                    public static partial string Run();
+                }
+
+                public static partial class InnerGeneric<U>
+                {
+                    [GenerateWhitespaceMethod("{{GeneratorHarness.PrintA}}")]
+                    public static partial string Run();
+                }
+            }
+
+            public partial struct StructSample
+            {
+                [GenerateWhitespaceMethod("{{GeneratorHarness.PrintA}}")]
+                public partial string Run();
+            }
+
+            public partial record RecordSample
+            {
+                [GenerateWhitespaceMethod("{{GeneratorHarness.PrintA}}")]
+                public partial string Run();
+            }
+
+            public partial record struct RecordStructSample
+            {
+                [GenerateWhitespaceMethod("{{GeneratorHarness.PrintA}}")]
+                public partial string Run();
+            }
+            """);
+        await AssertNoGeneratorErrors(diagnostics);
+        var assembly = GeneratorHarness.Emit(output);
+        var instance = Activator.CreateInstance(assembly.GetType("Demo.Instance")!)!;
+        await Assert.That(assembly.GetType("Demo.Instance")!
+            .GetMethod("RunAll")!.Invoke(instance, null)).IsEqualTo("AAAAAA");
+    }
+
+    [Test]
+    public async Task GlobalNamespaceAndGeneratedCodeAttribute()
+    {
+        var (output, diagnostics, generated) = GeneratorHarness.Run($$"""
+            {{GeneratorHarness.Header}}
+            public static partial class GlobalSample
+            {
+                [GenerateWhitespaceMethod("{{GeneratorHarness.PrintA}}")]
+                public static partial string Run();
+
+                // Already marked as generated: the implementation must
+                // not add a second GeneratedCodeAttribute (CS0579).
+                [System.CodeDom.Compiler.GeneratedCode("Other", "1.0")]
+                [GenerateWhitespaceMethod("{{GeneratorHarness.PrintA}}")]
+                public static partial string Marked();
+            }
+            """);
+        await AssertNoGeneratorErrors(diagnostics);
+        await Assert.That(generated!.Contains("namespace Demo")).IsFalse();
+        var assembly = GeneratorHarness.Emit(output);
+        await Assert.That(GeneratorHarness.InvokeStatic(assembly, "GlobalSample", "Marked"))
+            .IsEqualTo("A");
+    }
+
+    [Test]
+    public async Task Utils_TypeDeclarations()
+    {
+        var compilation = Microsoft.CodeAnalysis.CSharp.CSharpCompilation.Create(
+            "UtilsTests",
+            [Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree.ParseText("""
+                namespace Demo;
+                public partial interface ISample<out T, in U> { }
+                public partial struct StructSample { }
+                public partial record struct RecordStructSample { }
+                public readonly partial struct ReadonlyStructSample { }
+                public ref partial struct RefStructSample { }
+                public partial record RecordSample { }
+                public partial class ClassSample<T> { }
+                public enum EnumSample { A }
+                """)],
+            Basic.Reference.Assemblies.Net110.References.All);
+        INamedTypeSymbol Type(string name)
+            => compilation.GetTypeByMetadataName("Demo." + name)!;
+
+        await Assert.That(Utils.ToTypeDeclarationBeforeOpeningBrace(Type("ISample`2"), true))
+            .IsEqualTo("partial interface ISample<out T,in U>");
+        await Assert.That(Utils.ToTypeDeclarationBeforeOpeningBrace(Type("StructSample"), true))
+            .IsEqualTo("partial struct StructSample");
+        await Assert.That(
+            Utils.ToTypeDeclarationBeforeOpeningBrace(Type("RecordStructSample"), true))
+            .IsEqualTo("partial record struct RecordStructSample");
+        await Assert.That(
+            Utils.ToTypeDeclarationBeforeOpeningBrace(Type("ReadonlyStructSample"), true))
+            .IsEqualTo("readonly partial struct ReadonlyStructSample");
+        await Assert.That(Utils.ToTypeDeclarationBeforeOpeningBrace(Type("RefStructSample"), true))
+            .IsEqualTo("ref partial struct RefStructSample");
+        await Assert.That(Utils.ToTypeDeclarationBeforeOpeningBrace(Type("RecordSample"), true))
+            .IsEqualTo("partial record RecordSample");
+        await Assert.That(Utils.ToTypeDeclarationBeforeOpeningBrace(Type("ClassSample`1"), false))
+            .IsEqualTo("class ClassSample<T>");
+        Assert.Throws<ArgumentException>(
+            () => Utils.ToTypeDeclarationBeforeOpeningBrace(Type("EnumSample"), true));
+    }
+}

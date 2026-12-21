@@ -1,0 +1,314 @@
+name: release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing git tag to publish
+        required: true
+        type: string
+
+permissions:
+  contents: write
+  packages: write
+  id-token: write
+  attestations: write
+
+env:
+  DOTNET_VERSION: '11.0.x'
+
+jobs:
+  build-aot:
+    name: build-aot-${{ matrix.rid }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        include:
+          - os: windows-latest
+            rid: win-x64
+          - os: ubuntu-24.04
+            rid: linux-x64
+          - os: macos-latest
+            rid: osx-x64
+          - os: macos-latest
+            rid: osx-arm64
+          - os: ubuntu-latest
+            rid: any
+
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.tag || github.ref }}
+          fetch-depth: 0
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+
+      - name: Add GitHub Packages NuGet source
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -n "${GITHUB_TOKEN:-}" ]; then
+            dotnet nuget add source "https://nuget.pkg.github.com/${{ github.repository_owner }}/index.json" \
+              --name github \
+              --username "${{ github.actor }}" \
+              --password "$GITHUB_TOKEN" \
+              --store-password-in-clear-text
+          fi
+
+      - name: Install dependencies (Linux)
+        if: runner.os == 'Linux' && matrix.rid != 'any'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang zlib1g-dev
+
+      - name: Pack
+        run: |
+          dotnet pack Interpreter/Esolang.Whitespace.Interpreter.csproj -r ${{ matrix.rid }} -c Release -o artifacts/ -p:ContinuousIntegrationBuild=true
+          dotnet pack Interpreter.Mcp/Esolang.Whitespace.Interpreter.Mcp.csproj -r ${{ matrix.rid }} -c Release -o artifacts/ -p:ContinuousIntegrationBuild=true
+
+      - name: Attest Build Provenance
+        uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: artifacts/*.nupkg
+
+      - name: Upload Artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: nupkg-${{ matrix.rid }}
+          path: artifacts/*
+
+  publish:
+    name: publish-packages-and-release
+    needs: build-aot
+    runs-on: ubuntu-latest
+    env:
+      RELEASE_TAG: ${{ github.event.inputs.tag || github.ref_name }}
+
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.tag || github.ref }}
+          fetch-depth: 0
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: |
+            10.0.x
+            11.0.x
+
+      - name: Add GitHub Packages NuGet source
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -n "${GITHUB_TOKEN:-}" ]; then
+            dotnet nuget add source "https://nuget.pkg.github.com/${{ github.repository_owner }}/index.json" \
+              --name github \
+              --username "${{ github.actor }}" \
+              --password "$GITHUB_TOKEN" \
+              --store-password-in-clear-text
+          fi
+
+      - name: Download AOT Artifacts
+        uses: actions/download-artifact@v8
+        with:
+          path: artifacts/aot
+          pattern: 'nupkg-*'
+          merge-multiple: true
+
+      # Standalone executables for the GitHub Release, one per tool and
+      # RID, extracted from the RID tool package so the release ships
+      # the exact Native AOT binary the package does. Whitespace has
+      # no native dependency, so each asset is a bare executable.
+      # Packaging runs before anything is published so a missing
+      # package or file fails the release before NuGet staging starts.
+      - name: Package standalone executables
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="$RELEASE_TAG"
+          case "$tag" in
+            v*) ;;
+            *) echo "::error::Release tag must look like v<version>, got: $tag" >&2; exit 1 ;;
+          esac
+          version="${tag#v}"
+          mkdir -p artifacts/executables
+          for tool in dotnet-whitespace dotnet-whitespace-mcp; do
+            for rid in win-x64 linux-x64 osx-x64 osx-arm64; do
+              case "$rid" in
+                win-*) exe="${tool}.exe" ;;
+                linux-*|osx-*) exe="$tool" ;;
+                *) echo "::error::Unsupported RID: $rid" >&2; exit 1 ;;
+              esac
+              nupkg="artifacts/aot/${tool}.${rid}.${version}.nupkg"
+              if [ ! -f "$nupkg" ]; then
+                echo "::error::Expected RID tool package not found: $nupkg (tag $tag does not match the package version?)" >&2
+                exit 1
+              fi
+              stage="$(mktemp -d)"
+              unzip -j -q -o "$nupkg" "tools/any/${rid}/${exe}" -d "$stage"
+              test -s "$stage/$exe"
+              # nupkg entries carry no execute bit; restore it.
+              chmod 755 "$stage/$exe"
+              asset="artifacts/executables/${tool}-${tag}-${rid}"
+              if [ "$rid" = "win-x64" ]; then asset="${asset}.exe"; fi
+              mv "$stage/$exe" "$asset"
+              rm -rf "$stage"
+            done
+          done
+          ls -l artifacts/executables
+
+      - name: Restore
+        run: dotnet restore
+
+      - name: Build
+        run: dotnet build --configuration Release --no-restore -p:ContinuousIntegrationBuild=true
+
+      - name: Test
+        run: dotnet test --configuration Release --no-build --verbosity normal
+
+      # The no-RID tool packs are the top-level pointer packages:
+      # their DotnetToolSettings.xml lists the RID packages (including
+      # the portable 'any' fallback), so dnx / dotnet tool install
+      # select the Native AOT package for the user's platform instead
+      # of always running the portable DLL build. They used to be
+      # packed with -p:ToolPackageRuntimeIdentifiers="", which turned
+      # them into portable DLL packages and defeated the selection.
+      # The RID packages were already built by the build-aot matrix;
+      # the projects default CreateRidSpecificToolPackages to false
+      # for the no-RID pack so it does not also try to build the host
+      # RID package inline (which would fail with NETSDK1047, as the
+      # restore graph has no RID target). The pointer packages are
+      # staged after the RID/any
+      # packages they point at; see the staging order below.
+      - name: Pack Pointer and Library Packages
+        run: |
+          dotnet pack Interpreter/Esolang.Whitespace.Interpreter.csproj -c Release -o artifacts/pointer --no-build -p:ContinuousIntegrationBuild=true
+          dotnet pack Interpreter.Mcp/Esolang.Whitespace.Interpreter.Mcp.csproj -c Release -o artifacts/pointer --no-build -p:ContinuousIntegrationBuild=true
+          dotnet pack Generator/Esolang.Whitespace.Generator.csproj -c Release -o artifacts/nuget --no-build -p:ContinuousIntegrationBuild=true
+          dotnet pack Parser/Esolang.Whitespace.Parser.csproj -c Release -o artifacts/nuget --no-build -p:ContinuousIntegrationBuild=true
+          dotnet pack Processor/Esolang.Whitespace.Processor.csproj -c Release -o artifacts/nuget --no-build -p:ContinuousIntegrationBuild=true
+
+      - name: Attest Build Provenance
+        uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: |
+            artifacts/pointer/*.nupkg
+            artifacts/nuget/*.nupkg
+            artifacts/nuget/*.snupkg
+            artifacts/executables/*
+
+      - name: NuGet login
+        id: nuget-login
+        uses: NuGet/login@v1
+        with:
+          user: ${{ vars.NUGET_USER }}
+
+      - name: Stage packages to NuGet.org
+        env:
+          NUGET_API_KEY: ${{ steps.nuget-login.outputs.NUGET_API_KEY }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="$RELEASE_TAG"
+          shopt -s nullglob
+          stage_nupkg() {
+            local pkg="$1"
+            shift
+            case "$pkg" in
+              *.snupkg)
+                return
+                ;;
+            esac
+            dotnet package stage push "$pkg" \
+              --api-key "$NUGET_API_KEY" \
+              --source https://api.nuget.org/v3/index.json \
+              --group "whitespace-${tag}" \
+              "$@"
+          }
+          # Stage packages in order:
+          # 1. RID-specific AOT packages (win-x64, linux-x64, osx-*, etc.) without symbols
+          # 2. any/portable package
+          # 3. top-level pointer packages (dotnet-whitespace / dotnet-whitespace-mcp; staged after the
+          #    RID/any packages they point at, so selection never sees a missing package)
+          # 4. Library packages (Generator, Parser, Processor)
+          for pkg in artifacts/aot/*.nupkg; do
+            [[ "$pkg" =~ \.(win|linux|osx|freebsd|android|ios)- ]] || continue
+            stage_nupkg "$pkg" --no-symbols
+          done
+          for pkg in artifacts/aot/*.nupkg; do
+            [[ "$pkg" == *".any."* ]] || continue
+            stage_nupkg "$pkg"
+          done
+          for pkg in artifacts/pointer/*.nupkg; do
+            stage_nupkg "$pkg"
+          done
+          for pkg in artifacts/nuget/*.nupkg; do
+            stage_nupkg "$pkg"
+          done
+
+      - name: Publish to GitHub Packages
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          for pkg in artifacts/aot/*.nupkg artifacts/pointer/*.nupkg artifacts/nuget/*.nupkg; do
+            case "$pkg" in
+              *.snupkg) continue ;;
+            esac
+            dotnet nuget push "$pkg" --api-key "$GITHUB_TOKEN" --source "https://nuget.pkg.github.com/${{ github.repository_owner }}/index.json" --skip-duplicate
+          done
+
+      - name: Create GitHub Release and Upload Assets
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="$RELEASE_TAG"
+          shopt -s nullglob
+
+          lib_assets=(artifacts/nuget/*.nupkg artifacts/nuget/*.snupkg)
+
+          aot_all=(artifacts/aot/*.nupkg artifacts/aot/*.snupkg artifacts/pointer/*.nupkg artifacts/pointer/*.snupkg)
+          aot_others=()
+          aot_any=()
+          for f in "${aot_all[@]}"; do
+            if [[ "$f" == *".any."* ]]; then
+              aot_any+=("$f")
+            else
+              aot_others+=("$f")
+            fi
+          done
+
+          exe_assets=(artifacts/executables/*)
+
+          # Order: standalone executables → native RID/pointer packages → library packages → any/portable package
+          upload_files=("${exe_assets[@]}" "${aot_others[@]}" "${lib_assets[@]}" "${aot_any[@]}")
+
+          prerelease_flag=""
+          if [[ "$tag" == *-* ]]; then
+            prerelease_flag="--prerelease"
+          fi
+
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" "${upload_files[@]}" --clobber
+          else
+            gh release create "$tag" \
+              "${upload_files[@]}" \
+              --title "$tag" \
+              --generate-notes \
+              $prerelease_flag
+          fi

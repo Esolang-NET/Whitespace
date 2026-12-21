@@ -1,0 +1,42 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net11.0</TargetFramework>
+    <AssemblyName>dotnet-whitespace-mcp</AssemblyName>
+    <Title>dotnet-whitespace-mcp.</Title>
+    <PublishRelease>true</PublishRelease>
+    <IsPublishable>true</IsPublishable>
+    <PackAsTool>true</PackAsTool>
+    <IncludeSymbols>false</IncludeSymbols>
+    <PackageType>McpServer</PackageType>
+    <ToolCommandName>dotnet-whitespace-mcp</ToolCommandName>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <Description>Whitespace (esolang) Model Context Protocol (MCP) server for the Whitespace esoteric programming language.</Description>
+    <PackageId>dotnet-whitespace-mcp</PackageId>
+    <PackageTags>esolang;whitespace;whitespace-programming-language;mcp;model-context-protocol;dotnet-tool</PackageTags>
+    <IsTrimmable>true</IsTrimmable><EnableTrimAnalyzer>true</EnableTrimAnalyzer><EnableSingleFileAnalyzer>true</EnableSingleFileAnalyzer><EnableAotAnalyzer>true</EnableAotAnalyzer><IsAotCompatible>true</IsAotCompatible>
+    <StripSymbols>true</StripSymbols><CopyOutputSymbolsToPublishDirectory>false</CopyOutputSymbolsToPublishDirectory><VerifyReferenceAotCompatibility>false</VerifyReferenceAotCompatibility>
+    <!-- RID-specific tool packaging: PublishAot in-project (not a global
+         property, which would propagate to Parser netstandard2.0 and fail
+         NETSDK1207); no-RID pack is the pointer package listing the RID
+         packages plus portable any; CreateRidSpecificToolPackages defaults
+         false for no-RID pack because RID packages are built per-OS. -->
+    <PublishAot Condition="'$(RuntimeIdentifier)' != 'any'">true</PublishAot>
+    <CreateRidSpecificToolPackages Condition="'$(CreateRidSpecificToolPackages)' == '' and '$(RuntimeIdentifier)' == ''">false</CreateRidSpecificToolPackages>
+    <ToolPackageRuntimeIdentifiers>win-x64;linux-x64;osx-x64;osx-arm64;any</ToolPackageRuntimeIdentifiers>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="ModelContextProtocol.Core" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Processor\Esolang.Whitespace.Processor.csproj" />
+    <ProjectReference Include="..\Interpreter.Step\Esolang.Whitespace.Interpreter.Step.csproj" />
+  </ItemGroup>
+  <ItemGroup><InternalsVisibleTo Include="Esolang.Whitespace.Interpreter.Mcp.Tests" /></ItemGroup>
+  <ItemGroup>
+    <None Include="README.md" Pack="true" PackagePath="\" />
+    <None Include="../CHANGELOG.md" Pack="true" PackagePath="\" />
+    <None Include="../LICENSE" Pack="true" PackagePath="\" />
+    <None Include="./.mcp/server.json" Pack="true" PackagePath=".mcp\\" />
+  </ItemGroup>
+</Project>

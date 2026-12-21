@@ -1,0 +1,81 @@
+{
+	"folders": [
+		{
+			"name": "root",
+			"path": "."
+		},
+		{
+			"name": "Esolang.Whitespace.Generator",
+			"path": "Generator"
+		},
+		{
+			"name": "Esolang.Whitespace.Generator.Tests",
+			"path": "Generator.Tests"
+		},
+		{
+			"name": "samples/Esolang.Whitespace.Generator.UseConsole",
+			"path": "samples/Generator.UseConsole"
+		},
+		{
+			"name": "Esolang.Whitespace.Interpreter",
+			"path": "Interpreter"
+		},
+		{
+			"name": "Esolang.Whitespace.Interpreter.Tests",
+			"path": "Interpreter.Tests"
+		},
+		{
+			"name": "Esolang.Whitespace.Interpreter.Mcp",
+			"path": "Interpreter.Mcp"
+		},
+		{
+			"name": "Esolang.Whitespace.Interpreter.Mcp.Tests",
+			"path": "Interpreter.Mcp.Tests"
+		},
+		{
+			"name": "Esolang.Whitespace.Parser",
+			"path": "Parser"
+		},
+		{
+			"name": "Esolang.Whitespace.Parser.Tests",
+			"path": "Parser.Tests"
+		},
+		{
+			"name": "Esolang.Whitespace.Processor",
+			"path": "Processor"
+		},
+		{
+			"name": "Esolang.Whitespace.Processor.Tests",
+			"path": "Processor.Tests"
+		},
+		{
+			"path": "samples"
+		}
+	],
+	"settings": {
+		"files.exclude": {
+			"**/.git": true,
+			"**/.svn": true,
+			"**/.hg": true,
+			"**/.DS_Store": true,
+			"**/Thumbs.db": true,
+			"Generator": true,
+			"Generator.Tests": true,
+			"Interpreter": true,
+			"Interpreter.Tests": true,
+			"Interpreter.Mcp": true,
+			"Interpreter.Mcp.Tests": true,
+			"Parser": true,
+			"Parser.Tests": true,
+			"Processor": true,
+			"Processor.Tests": true,
+			"samples": true,
+			"Generator.UseConsole": true
+		}
+	},
+	"extensions": {
+		"recommendations": [
+			"ms-dotnettools.csharp"
+		]
+	}
+}

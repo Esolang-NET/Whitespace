@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <IsPublishable>false</IsPublishable>
+    <AssemblyName>Whitespace.Processor.Tests</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Parser\Esolang.Whitespace.Parser.csproj" />
+    <ProjectReference Include="..\Processor\Esolang.Whitespace.Processor.csproj" />
+  </ItemGroup>
+</Project>

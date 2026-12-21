@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
+    <IsPublishable>false</IsPublishable>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <Description>Whitespace (esolang) execution engine for the Whitespace esoteric programming language, with step events and resumable state tokens.</Description>
+    <PackageId>Esolang.Whitespace.Processor</PackageId>
+    <PackageTags>esolang;whitespace;whitespace-programming-language;processor;esoteric-programming-language</PackageTags>
+  </PropertyGroup>
+  <PropertyGroup Condition="$([MSBuild]::IsTargetFrameworkCompatible('$(TargetFramework)', 'net10.0'))">
+    <IsAotCompatible>true</IsAotCompatible>
+    <StripSymbols>false</StripSymbols>
+  </PropertyGroup>
+  <ItemGroup><ProjectReference Include="..\Parser\Esolang.Whitespace.Parser.csproj" /></ItemGroup>
+  <ItemGroup><PackageReference Include="Esolang.Processor.Abstractions" /></ItemGroup>
+  <ItemGroup><InternalsVisibleTo Include="Whitespace.Processor.Tests" /></ItemGroup>
+  <ItemGroup>
+    <None Include="README.md" Pack="true" PackagePath="\" />
+    <None Include="../CHANGELOG.md" Pack="true" PackagePath="\" />
+    <None Include="../LICENSE" Pack="true" PackagePath="\" />
+  </ItemGroup>
+</Project>

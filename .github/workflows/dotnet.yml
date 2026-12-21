@@ -1,0 +1,462 @@
+name: build and test
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+  packages: read
+  pull-requests: read
+
+env:
+  DOTNET_VERSION: '11.0.x'
+
+jobs:
+  changes:
+    name: detect-build-changes
+    runs-on: ubuntu-latest
+    outputs:
+      run: ${{ steps.filter.outputs.run }}
+    steps:
+      - name: Detect relevant changes
+        id: filter
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" != "pull_request" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          files=$(gh api --paginate "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}/files" --jq '.[].filename')
+          matched=false
+          while IFS= read -r file; do
+            case "$file" in
+              *.cs|*.csproj|*.slnx|*.props|*.targets|global.json|.github/workflows/*|.github/scripts/*)
+                echo "Matched: $file"
+                matched=true
+                break
+                ;;
+            esac
+          done <<< "$files"
+
+          echo "run=${matched}" >> "$GITHUB_OUTPUT"
+          echo "Run build and test: ${matched}"
+
+  build-and-test:
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
+    name: build-and-test-${{ matrix.rid }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        include:
+          - os: ubuntu-latest
+            rid: linux-x64
+          - os: windows-latest
+            rid: win-x64
+          - os: macOS-latest
+            rid: osx-arm64
+
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: |
+            10.0.x
+            11.0.x
+
+      - name: Add GitHub Packages NuGet source
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -n "${GITHUB_TOKEN:-}" ]; then
+            dotnet nuget add source "https://nuget.pkg.github.com/${{ github.repository_owner }}/index.json" \
+              --name github \
+              --username "${{ github.actor }}" \
+              --password "$GITHUB_TOKEN" \
+              --store-password-in-clear-text
+          fi
+
+      - name: Install dependencies (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang zlib1g-dev
+
+      - name: Restore
+        run: dotnet restore
+
+      - name: Build
+        run: dotnet build --no-restore
+
+      - name: Test
+        run: dotnet test --no-build --verbosity normal
+
+      - name: Tool E2E (pack/install/run)
+        shell: bash
+        run: |
+          set -euo pipefail
+          rid="${{ matrix.rid }}"
+          rm -rf .artifacts/tool-e2e
+          mkdir -p .artifacts/tool-e2e
+
+          # Pack the release shape: the RID-specific Native AOT package
+          # plus the top-level pointer package that lists it, so the
+          # install below exercises the same RID selection dnx /
+          # dotnet tool install perform for users. The no-RID pack is
+          # the pointer package only; the RID package is packed
+          # explicitly here (and per-OS in the release workflow).
+          dotnet pack Interpreter/Esolang.Whitespace.Interpreter.csproj -r "$rid" -o .artifacts/tool-e2e
+          dotnet pack Interpreter/Esolang.Whitespace.Interpreter.csproj -o .artifacts/tool-e2e
+
+          # The pointer package is dotnet-whitespace.<version>.nupkg; the RID
+          # package is dotnet-whitespace.<rid>.<version>.nupkg.
+          nupkg_path=$(find .artifacts/tool-e2e -maxdepth 1 -type f -name "dotnet-whitespace.*.nupkg" ! -name "dotnet-whitespace.${rid}.*.nupkg" ! -name "dotnet-whitespace.any.*.nupkg" ! -name "*.snupkg" | head -n 1)
+          if [ -z "$nupkg_path" ]; then
+            echo "Failed to find dotnet-whitespace nupkg in .artifacts/tool-e2e"
+            exit 1
+          fi
+          nupkg_name=$(basename "$nupkg_path")
+          tool_version=${nupkg_name#dotnet-whitespace.}
+          tool_version=${tool_version%.nupkg}
+          echo "Detected tool version: $tool_version"
+
+          dotnet new tool-manifest --force
+          dotnet tool install dotnet-whitespace \
+            --add-source .artifacts/tool-e2e \
+            --version "$tool_version"
+
+          dotnet tool run dotnet-whitespace -- --help
+
+          # hello-world.ws → "Hello, world!" を検証
+          output1=$(dotnet tool run dotnet-whitespace -- samples/Generator.UseConsole/samples/hello-world.ws)
+          echo "$output1"
+          test "$output1" = "Hello, world!"
+
+          # convert サブコマンドで可視 S/T/L 表記が出力されることを確認
+          output2=$(dotnet tool run dotnet-whitespace -- convert samples/Generator.UseConsole/samples/hello-world.ws)
+          echo "$output2"
+          case "$output2" in *[!STL]*) echo "convert output is not STL: $output2"; exit 1;; esac
+          [ -n "$output2" ]
+
+          # inline S/T/L テキストで実行 (push 65, output-char, end)
+          output3=$(dotnet tool run dotnet-whitespace -- --syntax stl --source "SSSTSSSSSTLTLSSLLL")
+          echo "$output3"
+          test "$output3" = "A"
+
+          # step サブコマンドの JSON 出力を確認
+          output4=$(dotnet tool run dotnet-whitespace -- step --syntax stl --source "SSSTSSSSSTLTLSSLLL" --steps 1 --json)
+          echo "$output4"
+          echo "$output4" | grep -F '"status":"paused"'
+
+          dotnet tool uninstall dotnet-whitespace
+
+      - name: Generator Package E2E (pack/build/run)
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -rf .artifacts/generator-e2e
+          mkdir -p .artifacts/generator-e2e/feed .artifacts/generator-e2e/app
+
+          dotnet pack Generator/Esolang.Whitespace.Generator.csproj -o .artifacts/generator-e2e/feed
+
+          nupkg_path=$(find .artifacts/generator-e2e/feed -maxdepth 1 -type f -name "Esolang.Whitespace.Generator.*.nupkg" ! -name "*.snupkg" | head -n 1)
+          if [ -z "$nupkg_path" ]; then
+            echo "Failed to find Esolang.Whitespace.Generator nupkg in .artifacts/generator-e2e/feed"
+            exit 1
+          fi
+          nupkg_name=$(basename "$nupkg_path")
+          pkg_version=${nupkg_name#Esolang.Whitespace.Generator.}
+          pkg_version=${pkg_version%.nupkg}
+          echo "Detected generator package version: $pkg_version"
+
+          cp samples/Generator.UseConsole/samples/hello-world.ws .artifacts/generator-e2e/app/hello-world.ws
+
+          printf '<Project />\n' > .artifacts/generator-e2e/Directory.Build.props
+          printf '<Project />\n' > .artifacts/generator-e2e/Directory.Build.targets
+
+          cat <<'EOF' > .artifacts/generator-e2e/nuget.config
+          <?xml version="1.0" encoding="utf-8"?>
+          <configuration>
+            <packageSources>
+              <clear />
+              <add key="local-feed" value="feed" />
+              <add key="nuget.org" value="https://api.nuget.org/v3/index.json" />
+            </packageSources>
+          </configuration>
+          EOF
+
+          cat <<EOF > .artifacts/generator-e2e/app/GeneratorE2E.csproj
+          <Project Sdk="Microsoft.NET.Sdk">
+            <PropertyGroup>
+              <OutputType>Exe</OutputType>
+              <TargetFramework>net11.0</TargetFramework>
+              <Nullable>enable</Nullable>
+              <ImplicitUsings>enable</ImplicitUsings>
+              <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+            </PropertyGroup>
+            <ItemGroup>
+              <PackageReference Include="Esolang.Whitespace.Generator" Version="${pkg_version}" PrivateAssets="all" />
+            </ItemGroup>
+            <ItemGroup>
+              <WhitespaceProgram Include="hello-world.ws" />
+            </ItemGroup>
+          </Project>
+          EOF
+
+          cat <<'EOF' > .artifacts/generator-e2e/app/Program.cs
+          using Esolang.Whitespace;
+
+          Console.Write(WhitespaceProbe.HelloWorld());
+
+          partial class WhitespaceProbe
+          {
+              [GenerateWhitespaceMethod(SourcePath = "hello-world.ws")]
+              public static partial string HelloWorld();
+          }
+          EOF
+
+          (
+            cd .artifacts/generator-e2e/app
+            dotnet restore GeneratorE2E.csproj --configfile ../nuget.config --packages ../packages
+            dotnet build GeneratorE2E.csproj --no-restore --no-incremental
+            output=$(dotnet run --project GeneratorE2E.csproj --no-build)
+            echo "$output"
+            test "$output" = "Hello, world!"
+          )
+
+      - name: Pack
+        if: ${{ matrix.os == 'ubuntu-latest' }}
+        run: |
+          dotnet pack Generator/Esolang.Whitespace.Generator.csproj -o artifacts/
+          dotnet pack Parser/Esolang.Whitespace.Parser.csproj -o artifacts/
+          dotnet pack Processor/Esolang.Whitespace.Processor.csproj -o artifacts/
+          # Top-level pointer packages (no implementation; they list the
+          # RID packages, which are packed per-OS in the AOT/release
+          # workflows, not inline here).
+          dotnet pack Interpreter/Esolang.Whitespace.Interpreter.csproj -o artifacts/
+          dotnet pack Interpreter.Mcp/Esolang.Whitespace.Interpreter.Mcp.csproj -o artifacts/
+          # The MCP pointer package must keep the McpServer package type
+          # and .mcp/server.json (MCP Registry validation reads them
+          # from the top-level package) and list the RID packages.
+          mcp_pointer=$(find artifacts -maxdepth 1 -type f -name "dotnet-whitespace-mcp.*.nupkg" ! -name "*.snupkg" | head -n 1)
+          test -n "$mcp_pointer"
+          unzip -l "$mcp_pointer" | grep -F ".mcp/server.json"
+          unzip -p "$mcp_pointer" "tools/any/any/DotnetToolSettings.xml" | grep -F "dotnet-whitespace-mcp.linux-x64"
+          unzip -p "$mcp_pointer" "*.nuspec" | grep -F "McpServer"
+
+      - uses: actions/upload-artifact@v7
+        if: ${{ matrix.os == 'ubuntu-latest' }}
+        with:
+          name: artifacts
+          path: artifacts/
+
+  coverage:
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
+    name: coverage
+    runs-on: ubuntu-latest
+    # write so this job can maintain its PR comment; fork PRs get
+    # a read-only token and the comment step is allowed to fail
+    # without failing the gate.
+    permissions:
+      contents: read
+      packages: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          # Tests run PR code in this write-token job; do not leave
+          # the token in the checkout for that code to read.
+          persist-credentials: false
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: |
+            10.0.x
+            11.0.x
+
+      # Coverage is measured in Debug (implicit configuration) on
+      # net11.0 and merged as a union over all test projects, because
+      # no single test project covers every product assembly.
+      # Line coverage floor is 99.3% (99.37% measured 2026-12-21):
+      # the remaining 22 lines are unreachable defensive code
+      # (switch defaults over fully-enumerated internal enums, a
+      # state-token length guard the envelope cap makes unreachable,
+      # and the CLI top-level entry point). The branch threshold is
+      # a ratchet floor (97.54% measured).
+      # The generator coverage probe assembly is measured separately:
+      # it contains the emitted runtime, so its generated sources get
+      # their own ratchet floor (99.26% measured) instead of
+      # being excluded like other generated code. The probe is not a
+      # test project itself; its report comes from Generator.Tests,
+      # which references it, so it lands in the same TestResults
+      # directory and check_coverage.py picks its generated sources
+      # out by --generated-assembly.
+      #
+      # Reports go to the solution-level TestResults directory via an
+      # absolute --results-directory. --coverage-output is a file
+      # path (a relative one is resolved against each test host's
+      # bin directory, and a directory value fails), so it is left
+      # unset: each test host then writes a GUID-named
+      # *.cobertura.xml into TestResults, which cannot collide
+      # across test projects or TFMs.
+      #
+      # Local equivalent (bash; on Windows use "$PWD\TestResults"
+      # and pass the report paths via Get-ChildItem):
+      #   rm -rf TestResults
+      #   dotnet test -f net11.0 -- \
+      #     --results-directory "$PWD/TestResults" \
+      #     --coverage --coverage-output-format cobertura
+      #   python3 .github/scripts/check_coverage.py \
+      #     --min-line 99.3 --min-branch 97 \
+      #     --generated-assembly Esolang.Whitespace.Generator.CoverageProbe \
+      #     --min-generated-line 99 --min-generated-lines 4000 \
+      #     --require-assembly Esolang.Whitespace.Parser \
+      #     --require-assembly Esolang.Whitespace.Processor \
+      #     --require-assembly Esolang.Whitespace.Generator \
+      #     --require-assembly Esolang.Whitespace.Interpreter.Step \
+      #     --require-assembly dotnet-whitespace \
+      #     --require-assembly dotnet-whitespace-mcp \
+      #     TestResults/*.cobertura.xml
+      - name: Test with coverage
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -rf TestResults
+          dotnet test -f net11.0 -- \
+            --results-directory "$PWD/TestResults" \
+            --coverage \
+            --coverage-output-format cobertura
+          # One report per test project; a missing one must fail
+          # here instead of silently shrinking the union.
+          shopt -s nullglob
+          reports=(TestResults/*.cobertura.xml)
+          echo "coverage reports: ${reports[*]-}"
+          test "${#reports[@]}" -eq 5
+          for report in "${reports[@]}"; do test -s "$report"; done
+
+      - name: Check coverage thresholds
+        id: check-coverage
+        continue-on-error: true
+        shell: bash
+        run: |
+          python3 .github/scripts/check_coverage.py \
+            --summary-markdown TestResults/summary.md \
+            --min-line 99.3 \
+            --min-branch 97 \
+            --generated-assembly Esolang.Whitespace.Generator.CoverageProbe \
+            --min-generated-line 99 \
+            --min-generated-lines 4000 \
+            --require-assembly Esolang.Whitespace.Parser \
+            --require-assembly Esolang.Whitespace.Processor \
+            --require-assembly Esolang.Whitespace.Generator \
+            --require-assembly Esolang.Whitespace.Interpreter.Step \
+            --require-assembly dotnet-whitespace \
+            --require-assembly dotnet-whitespace-mcp \
+            TestResults/*.cobertura.xml
+
+      - name: Publish coverage summary
+        if: ${{ !cancelled() && hashFiles('TestResults/summary.md') != '' }}
+        shell: bash
+        run: cat TestResults/summary.md >> "$GITHUB_STEP_SUMMARY"
+
+      # Maintain a single coverage comment on the PR (updated in
+      # place via the marker). Commenting must never fail the gate:
+      # fork PRs run with a read-only token.
+      - name: Comment coverage on PR
+        if: ${{ !cancelled() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && hashFiles('TestResults/summary.md') != '' }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          marker='<!-- coverage-report -->'
+          comment_file="$RUNNER_TEMP/coverage-comment.md"
+          { echo "$marker"; cat TestResults/summary.md; } > "$comment_file"
+          comment_id=$(gh api --paginate --slurp \
+            "repos/${GITHUB_REPOSITORY}/issues/${PR_NUMBER}/comments?per_page=100" \
+            | jq -r --arg marker "$marker" \
+              '[.[][] | select(.user.login == "github-actions[bot]"
+                 and ((.body // "") | startswith($marker)))]
+               | first | .id // empty')
+          if [ -n "$comment_id" ]; then
+            gh api -X PATCH \
+              "repos/${GITHUB_REPOSITORY}/issues/comments/${comment_id}" \
+              -F body=@"$comment_file" > /dev/null
+            echo "Updated coverage comment ${comment_id}"
+          else
+            gh api -X POST \
+              "repos/${GITHUB_REPOSITORY}/issues/${PR_NUMBER}/comments" \
+              -F body=@"$comment_file" > /dev/null
+            echo "Created coverage comment"
+          fi
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: coverage
+          path: TestResults
+
+      - name: Fail if coverage thresholds were not met
+        if: ${{ !cancelled() && steps.check-coverage.outcome == 'failure' }}
+        shell: bash
+        run: |
+          echo "Coverage thresholds were not met; see the check step log."
+          exit 1
+
+  gate:
+    name: build-and-test
+    needs: [changes, build-and-test, coverage]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify build and test result
+        shell: bash
+        run: |
+          set -euo pipefail
+          changes_result="${{ needs.changes.result }}"
+          build_result="${{ needs.build-and-test.result }}"
+          coverage_result="${{ needs.coverage.result }}"
+          echo "changes=${changes_result}, build-and-test=${build_result}, coverage=${coverage_result}"
+          if [ "$changes_result" != "success" ]; then
+            echo "Change detection job did not succeed: ${changes_result}"
+            exit 1
+          fi
+          run="${{ needs.changes.outputs.run }}"
+          if [ "$run" = "true" ]; then
+            if [ "$build_result" != "success" ]; then
+              echo "Build and test job did not succeed: ${build_result}"
+              exit 1
+            fi
+            if [ "$coverage_result" != "success" ]; then
+              echo "Coverage job did not succeed: ${coverage_result}"
+              exit 1
+            fi
+          else
+            if [ "$build_result" != "success" ] && [ "$build_result" != "skipped" ]; then
+              echo "Build and test job did not succeed: ${build_result}"
+              exit 1
+            fi
+            if [ "$coverage_result" != "success" ] && [ "$coverage_result" != "skipped" ]; then
+              echo "Coverage job did not succeed: ${coverage_result}"
+              exit 1
+            fi
+          fi

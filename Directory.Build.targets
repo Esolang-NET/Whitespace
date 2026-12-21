@@ -1,0 +1,44 @@
+<Project>
+  <!-- Deterministic source paths for non-Debug builds. This lives in
+       Directory.Build.targets (not .props) because $(Configuration)
+       is only resolved by then: implicit Debug builds evaluate
+       .props with an empty Configuration, which made PathMap
+       rewrite PDB source paths and silently broke coverage
+       collection; implicit Release pack/publish has the same
+       empty-Configuration evaluation in .props. -->
+  <PropertyGroup Condition="'$(Configuration)' != 'Debug'">
+    <!-- Replaces timestamps and related metadata with deterministic values. -->
+    <Deterministic>true</Deterministic>
+
+    <!-- There is no direct "make path relative" switch; instead map repository paths to a fixed virtual root. -->
+    <DeterministicSourceRoot>/_/</DeterministicSourceRoot>
+    <RepoRoot>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)'))</RepoRoot>
+
+    <!-- Path remapping configuration used for deterministic source paths. -->
+    <PathMap>$(RepoRoot)=$(DeterministicSourceRoot)</PathMap>
+
+    <!-- Optional: embed source information for SourceLink/PDB. -->
+    <EnableSourceLink>true</EnableSourceLink>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Update="Basic.Reference.Assemblies.Net110" Version="1.8.15" />
+    <PackageReference Update="Basic.Reference.Assemblies.Net100" Version="1.8.15" />
+    <PackageReference Update="Basic.Reference.Assemblies.Net472" Version="1.8.15" />
+    <PackageReference Update="Esolang.Generator.Abstractions" Version="4.1.0-alpha.1" />
+    <PackageReference Update="Esolang.Interpreter.Abstractions" Version="4.1.0-alpha.1" />
+    <PackageReference Update="Esolang.Processor.Abstractions" Version="4.1.0-alpha.1" />
+    <PackageReference Update="Microsoft.CodeAnalysis.CSharp" Version="5.3.0" />
+    <PackageReference Update="Microsoft.Extensions.Logging" Version="10.0.6" />
+    <PackageReference Update="ModelContextProtocol.Core" Version="2.4.1" />
+    <PackageReference Update="PolySharp" Version="1.16.0" />
+    <PackageReference Update="System.CommandLine" Version="2.0.7" />
+    <PackageReference Update="System.IO.Pipelines" Version="10.0.7" />
+    <PackageReference Update="System.Linq.AsyncEnumerable" Version="10.0.7" />
+    <PackageReference Update="System.Threading.Tasks.Extensions" Version="4.6.3" />
+  </ItemGroup>
+
+  <Target Name="TestResultCleaning" AfterTargets="Clean" Condition="'$(IsTestProject)' == 'true'">
+    <RemoveDir Directories="$(TestResultsFolderPath)" Condition="Exists('$(TestResultsFolderPath)')" />
+  </Target>
+</Project>

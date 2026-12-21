@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFrameworks>netstandard2.0;netstandard2.1;net10.0;net11.0</TargetFrameworks>
+    <IsPublishable>false</IsPublishable>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <Description>Whitespace (esolang) parser for the Whitespace esoteric programming language (space, tab, and linefeed only), with visible-notation alphabets.</Description>
+    <PackageId>Esolang.Whitespace.Parser</PackageId>
+    <PackageTags>esolang;whitespace;whitespace-programming-language;parser;esoteric-programming-language</PackageTags>
+  </PropertyGroup>
+  <PropertyGroup Condition="$([MSBuild]::IsTargetFrameworkCompatible('$(TargetFramework)', 'net10.0'))">
+    <IsAotCompatible>true</IsAotCompatible>
+    <StripSymbols>false</StripSymbols>
+  </PropertyGroup>
+  <ItemGroup><InternalsVisibleTo Include="Esolang.Whitespace.Parser.Tests" /></ItemGroup>
+  <ItemGroup>
+    <None Include="README.md" Pack="true" PackagePath="\" />
+    <None Include="../CHANGELOG.md" Pack="true" PackagePath="\" />
+    <None Include="../LICENSE" Pack="true" PackagePath="\" />
+  </ItemGroup>
+</Project>

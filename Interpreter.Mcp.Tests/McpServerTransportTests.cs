@@ -1,0 +1,149 @@
+using System.IO.Pipes;
+using System.Text;
+using System.Text.Json;
+using ModelContextProtocol.Server;
+
+namespace Esolang.Whitespace.Interpreter.Mcp.Tests;
+
+/// <summary>
+/// The MCP server loop over pipe transports: initialize, tools/list,
+/// and tools/call for both tools, exactly as a client drives the
+/// stdio server (whose entry point itself cannot run in-process).
+/// </summary>
+public sealed class McpServerTransportTests
+{
+    [Test]
+    public async Task CreateOptions_RegistersBothTools()
+    {
+        var options = WhitespaceMcpServer.CreateOptions();
+        await Assert.That(options.ServerInfo!.Name)
+            .IsEqualTo("dotnet-whitespace-mcp");
+        await Assert.That(options.ServerInfo.Version).IsNotNull();
+        await Assert.That(options.ServerInfo.Version).IsNotEmpty();
+        await Assert.That(options.ServerInstructions)
+            .Contains("whitespace_run");
+        var names = options.ToolCollection!
+            .Select(static tool => tool.ProtocolTool.Name).ToArray();
+        await Assert.That(names).IsEquivalentTo(
+            ["whitespace_run", "whitespace_step"]);
+    }
+
+    [Test]
+    [NotInParallel]
+    public async Task ServerOverPipes_InitializeListAndCallTools()
+    {
+        using var clientToServer = new AnonymousPipeServerStream(
+            PipeDirection.Out, HandleInheritability.None);
+        using var serverToClient = new AnonymousPipeServerStream(
+            PipeDirection.In, HandleInheritability.None);
+        using var serverInput = new AnonymousPipeClientStream(
+            PipeDirection.In, clientToServer.GetClientHandleAsString());
+        using var serverOutput = new AnonymousPipeClientStream(
+            PipeDirection.Out, serverToClient.GetClientHandleAsString());
+
+        var options = WhitespaceMcpServer.CreateOptions();
+        var transport = new StreamServerTransport(
+            serverInput, serverOutput, "dotnet-whitespace-mcp", null);
+        using var cts = new CancellationTokenSource(
+            TimeSpan.FromSeconds(30));
+        var serverTask = WhitespaceMcpServer.RunAsync(
+            transport, options, cts.Token);
+
+        using var writer = new StreamWriter(
+            clientToServer, new UTF8Encoding(false)) { AutoFlush = true };
+        using var reader = new StreamReader(serverToClient, Encoding.UTF8);
+
+        async Task<JsonElement> RequestAsync(int id, string method, string parameters)
+        {
+            await writer.WriteLineAsync(
+                $$"""{"jsonrpc":"2.0","id":{{id}},"method":"{{method}}","params":{{parameters}}}""");
+            while (true)
+            {
+                var line = await reader.ReadLineAsync(cts.Token);
+                await Assert.That(line).IsNotNull();
+                using var document = JsonDocument.Parse(line!);
+                var root = document.RootElement;
+                if (root.TryGetProperty("id", out var responseId)
+                    && responseId.ValueKind == JsonValueKind.Number
+                    && responseId.GetInt32() == id)
+                {
+                    return root.Clone();
+                }
+                // Notifications and other messages are skipped.
+            }
+        }
+
+        var initialize = await RequestAsync(1, "initialize",
+            """{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"coverage-tests","version":"1.0"}}""");
+        var initializeResult = initialize.GetProperty("result");
+        await Assert.That(initializeResult.GetProperty("serverInfo")
+            .GetProperty("name").GetString())
+            .IsEqualTo("dotnet-whitespace-mcp");
+        await Assert.That(initializeResult.GetProperty("protocolVersion")
+            .GetString()).IsNotNull();
+
+        await writer.WriteLineAsync(
+            """{"jsonrpc":"2.0","method":"notifications/initialized"}""");
+
+        var list = await RequestAsync(2, "tools/list", "{}");
+        var tools = list.GetProperty("result").GetProperty("tools");
+        var toolNames = tools.EnumerateArray()
+            .Select(static tool => tool.GetProperty("name").GetString()!)
+            .ToArray();
+        await Assert.That(toolNames).IsEquivalentTo(
+            ["whitespace_run", "whitespace_step"]);
+
+        var run = await RequestAsync(3, "tools/call",
+            $$$"""{"name":"whitespace_run","arguments":{"source":"{{{Ws.PrintA}}}","format":"stl"}}""");
+        var runResult = run.GetProperty("result");
+        // isError is omitted (not false) on success.
+        await Assert.That(
+            !runResult.TryGetProperty("isError", out var isError)
+            || !isError.GetBoolean()).IsTrue();
+        var runStructured = runResult.GetProperty("structuredContent");
+        await Assert.That(runStructured.GetProperty("status").GetString())
+            .IsEqualTo("completed");
+        await Assert.That(runStructured.GetProperty("outputText").GetString())
+            .IsEqualTo("A");
+
+        var step = await RequestAsync(4, "tools/call",
+            $$$"""{"name":"whitespace_step","arguments":{"source":"{{{Ws.PrintA}}}","format":"stl","steps":1}}""");
+        var stepStructured = step.GetProperty("result")
+            .GetProperty("structuredContent");
+        await Assert.That(stepStructured.GetProperty("status").GetString())
+            .IsEqualTo("paused");
+        await Assert.That(stepStructured.GetProperty("stateToken").GetString())
+            .IsNotNull();
+
+        // Custom alphabet arguments deserialize through the tool schema.
+        var customSource = Ws.PrintA
+            .Replace("S", "[S]").Replace("T", "[T]").Replace("L", "[L]");
+        var custom = await RequestAsync(5, "tools/call",
+            $$$$"""{"name":"whitespace_run","arguments":{"source":"{{{{customSource}}}}","alphabet":{"space":"[S]","tab":"[T]","linefeed":"[L]"}}}""");
+        await Assert.That(custom.GetProperty("result")
+            .GetProperty("structuredContent")
+            .GetProperty("outputText").GetString()).IsEqualTo("A");
+
+        // Closing the client side ends the server loop quietly.
+        writer.Dispose();
+        clientToServer.Dispose();
+        var exitCode = await serverTask.WaitAsync(TimeSpan.FromSeconds(10));
+        await Assert.That(exitCode).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task Server_PreCancelledTokenExitsQuietly()
+    {
+        using var input = new MemoryStream();
+        using var output = new MemoryStream();
+        var options = WhitespaceMcpServer.CreateOptions();
+        var transport = new StreamServerTransport(
+            input, output, "dotnet-whitespace-mcp", null);
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+        var exitCode = await WhitespaceMcpServer.RunAsync(
+            transport, options, cts.Token)
+            .WaitAsync(TimeSpan.FromSeconds(10));
+        await Assert.That(exitCode).IsEqualTo(0);
+    }
+}

@@ -1,0 +1,20 @@
+<Solution>
+  <Folder Name="/Solution Items/">
+    <File Path="Directory.Build.props" />
+    <File Path="Directory.Build.targets" />
+    <File Path="global.json" />
+  </Folder>
+  <Project Path="Parser/Esolang.Whitespace.Parser.csproj" />
+  <Project Path="Parser.Tests/Esolang.Whitespace.Parser.Tests.csproj" />
+  <Project Path="Processor/Esolang.Whitespace.Processor.csproj" />
+  <Project Path="Processor.Tests/Esolang.Whitespace.Processor.Tests.csproj" />
+  <Project Path="Generator/Esolang.Whitespace.Generator.csproj" />
+  <Project Path="Generator.Tests/Esolang.Whitespace.Generator.Tests.csproj" />
+  <Project Path="Generator.CoverageProbe/Esolang.Whitespace.Generator.CoverageProbe.csproj" />
+  <Project Path="samples/Generator.UseConsole/Esolang.Whitespace.Generator.UseConsole.csproj" />
+  <Project Path="Interpreter.Step/Esolang.Whitespace.Interpreter.Step.csproj" />
+  <Project Path="Interpreter/Esolang.Whitespace.Interpreter.csproj" />
+  <Project Path="Interpreter.Tests/Esolang.Whitespace.Interpreter.Tests.csproj" />
+  <Project Path="Interpreter.Mcp/Esolang.Whitespace.Interpreter.Mcp.csproj" />
+  <Project Path="Interpreter.Mcp.Tests/Esolang.Whitespace.Interpreter.Mcp.Tests.csproj" />
+</Solution>

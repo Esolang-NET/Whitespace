@@ -1,0 +1,45 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>netstandard2.0</TargetFramework>
+    <IsRoslynComponent>true</IsRoslynComponent>
+    <AnalyzerLanguage>cs</AnalyzerLanguage>
+    <IsPublishable>false</IsPublishable>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <IncludeBuildOutput>false</IncludeBuildOutput>
+    <IncludeSymbols>false</IncludeSymbols>
+    <Description>Whitespace (esolang) source generator for the Whitespace esoteric programming language, generating goto-flat C# methods.</Description>
+    <PackageId>Esolang.Whitespace.Generator</PackageId>
+    <PackageTags>esolang;whitespace;whitespace-programming-language;generator;source-generator;roslyn-analyzer</PackageTags>
+    <SuppressDependenciesWhenPacking>true</SuppressDependenciesWhenPacking>
+    <DevelopmentDependency>true</DevelopmentDependency>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
+    <PackageReference Include="PolySharp"><PrivateAssets>all</PrivateAssets><IncludeAssets>runtime; build; native; contentfiles; analyzers</IncludeAssets></PackageReference>
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="./README.md" Pack="true" PackagePath="\" />
+    <None Include="../CHANGELOG.md" Pack="true" PackagePath="\" />
+    <None Include="../LICENSE" Pack="true" PackagePath="\" />
+    <None Include="Rules/*.md" Pack="true" PackagePath="Rules" />
+    <None Include="buildTransitive\Esolang.Whitespace.Generator.targets" Pack="true" PackagePath="buildTransitive\" />
+  </ItemGroup>
+  <ItemGroup>
+    <AdditionalFiles Include="AnalyzerReleases.Shipped.md" />
+    <AdditionalFiles Include="AnalyzerReleases.Unshipped.md" />
+  </ItemGroup>
+  <ItemGroup><ProjectReference Include="..\Parser\Esolang.Whitespace.Parser.csproj" PrivateAssets="all" /></ItemGroup>
+  <ItemGroup><PackageReference Include="Esolang.Generator.Abstractions" GeneratePathProperty="true" PrivateAssets="all" /></ItemGroup>
+  <ItemGroup><InternalsVisibleTo Include="Whitespace.Generator.Tests" /></ItemGroup>
+  <ItemGroup>
+    <None Include="$(OutputPath)\$(AssemblyName).dll" Pack="true" PackagePath="analyzers/dotnet/cs" Visible="false" />
+    <None Include="$(OutputPath)\Esolang.Whitespace.Parser.dll" Pack="true" PackagePath="analyzers/dotnet/cs" Visible="false" />
+    <None Include="$(PkgEsolang_Generator_Abstractions)\lib\netstandard2.0\*.dll" Pack="true" PackagePath="analyzers/dotnet/cs" Visible="false" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="$(PkgEsolang_Generator_Abstractions)\lib\netstandard2.0\*.xml" Pack="true" PackagePath="analyzers/dotnet/cs" Visible="false" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <PropertyGroup><GetTargetPathDependsOn>$(GetTargetPathDependsOn)</GetTargetPathDependsOn></PropertyGroup>
+  <Target Name="CopyAnalyzerDependencies" AfterTargets="Build">
+    <ItemGroup><AnalyzerDependency Include="@(ReferenceCopyLocalPaths)" /></ItemGroup>
+    <Copy SourceFiles="@(AnalyzerDependency)" DestinationFolder="$(OutputPath)" SkipUnchangedFiles="true" />
+  </Target>
+</Project>

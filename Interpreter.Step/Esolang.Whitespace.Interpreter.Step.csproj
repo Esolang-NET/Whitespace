@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <Description>Shared step/run execution core for the dotnet-whitespace CLI and the dotnet-whitespace-mcp server. Internal: shipped inside both tool packages, not published as a package of its own.</Description>
+    <IsPackable>false</IsPackable><IsPublishable>false</IsPublishable>
+    <IsTrimmable>true</IsTrimmable><EnableTrimAnalyzer>true</EnableTrimAnalyzer><EnableSingleFileAnalyzer>true</EnableSingleFileAnalyzer><EnableAotAnalyzer>true</EnableAotAnalyzer><IsAotCompatible>true</IsAotCompatible>
+  </PropertyGroup>
+  <ItemGroup><ProjectReference Include="..\Processor\Esolang.Whitespace.Processor.csproj" /></ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="dotnet-whitespace" />
+    <InternalsVisibleTo Include="dotnet-whitespace-mcp" />
+    <InternalsVisibleTo Include="Whitespace.Interpreter.Tests" />
+    <InternalsVisibleTo Include="Esolang.Whitespace.Interpreter.Mcp.Tests" />
+  </ItemGroup>
+</Project>
