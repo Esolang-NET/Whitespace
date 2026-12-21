@@ -6,6 +6,15 @@ The format is based on Keep a Changelog.
 
 ## [Unreleased]
 
+### Fixed
+
+- `dotnet-whitespace` / `dotnet-whitespace-mcp`: symbol packages
+  (`.snupkg`) are now produced for the portable `any` tool packages,
+  matching the other Esolang-NET languages. The projects previously
+  set `IncludeSymbols` to `false` unconditionally, so no symbols
+  were published for either tool; only the RID-less pointer package
+  (which has no implementation files) still packs without symbols.
+
 ## [4.1.0] - 2026-12-21
 
 ### Added
