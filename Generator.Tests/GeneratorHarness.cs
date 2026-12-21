@@ -79,11 +79,45 @@ static class GeneratorHarness
         => new TestAnalyzerConfigOptionsProvider(
             paths.ToDictionary(static pair => pair.PhysicalPath, static pair => pair.LogicalPath));
 
-    static readonly ImmutableArray<MetadataReference> References =
-    [
-        .. Net110.References.All,
-        MetadataReference.CreateFromFile(typeof(ILogger).Assembly.Location),
-    ];
+    // Reference assemblies must match the test host's target framework:
+    // feeding net11 references to a net10 (or net48) host makes the
+    // emitted assembly unloadable and breaks type identity for the
+    // runtime assemblies added below (ILogger, PipeReader, ...).
+    // Same shape as the sibling language generator tests.
+    static ImmutableArray<MetadataReference> CreateReferences()
+    {
+        IEnumerable<PortableExecutableReference> references =
+#if NET11_0_OR_GREATER
+            Net110.References.All;
+#elif NET10_0_OR_GREATER
+            Net100.References.All;
+#elif NET472_OR_GREATER
+            Net472.References.All;
+#else
+            throw new InvalidOperationException("Unsupported target framework for generator tests.");
+#endif
+        var referenceList = references.ToList();
+        void AddIfMissing(string assemblyName, string location)
+        {
+            var present = referenceList.Any(reference =>
+                string.Equals(
+                    Path.GetFileNameWithoutExtension(reference.FilePath),
+                    assemblyName,
+                    StringComparison.OrdinalIgnoreCase));
+            if (!present && !string.IsNullOrWhiteSpace(location))
+                referenceList.Add(MetadataReference.CreateFromFile(location));
+        }
+        AddIfMissing("System.IO.Pipelines", typeof(System.IO.Pipelines.PipeReader).Assembly.Location);
+        AddIfMissing("Microsoft.Extensions.Logging.Abstractions", typeof(ILogger).Assembly.Location);
+#if !NET
+        AddIfMissing("System.Memory", typeof(Memory<>).Assembly.Location);
+        referenceList.Add(MetadataReference.CreateFromFile(typeof(ValueTask).Assembly.Location));
+        referenceList.Add(MetadataReference.CreateFromFile(typeof(IAsyncEnumerable<>).Assembly.Location));
+#endif
+        return [.. referenceList];
+    }
+
+    static readonly ImmutableArray<MetadataReference> References = CreateReferences();
 
     public static (Compilation Output, ImmutableArray<Diagnostic> Diagnostics, string? Generated)
         Run(
