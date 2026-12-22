@@ -150,7 +150,7 @@ public sealed class McpServerTransportTests
         var stateStructured = state.GetProperty("result")
             .GetProperty("structuredContent");
         await Assert.That(stateStructured.GetProperty("status").GetString())
-            .IsEqualTo("ok");
+            .IsEqualTo("completed");
         var document = stateStructured.GetProperty("state");
         await Assert.That(document.GetProperty("v").GetInt32()).IsEqualTo(1);
         await Assert.That(document.GetProperty("lg").GetInt32()).IsEqualTo(4);

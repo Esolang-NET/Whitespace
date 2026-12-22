@@ -375,7 +375,7 @@ public static class WhitespaceMcpTools
         "never echoed: a hash-only token still reports sh, not sr, even when a matching source is supplied. " +
         "A hash-only token decodes without source, showing sh instead of sr. The JSON form is read-only " +
         "inspection output and cannot be turned back into a token or resumed from. " +
-        "Check the status field of the result for the outcome (ok, invalid_request, or parse_error for an " +
+        "Check the status field of the result for the outcome (completed, invalid_request, or parse_error for an " +
         "unparsable supplied source); outcomes including invalid_request do not set the MCP isError flag.")]
     public static async Task<WhitespaceStateResult> StateAsync(
         [Description("State token (stateToken) from an earlier whitespace_step or whitespace_run result, or from the dotnet-whitespace CLI. The token is opaque, at most 1000000 characters, and must be passed back unchanged.")] string state,

@@ -117,7 +117,7 @@ public sealed class WhitespaceMcpToolsTests
         var paused = await WhitespaceMcpTools.StepAsync(
             Ws.HeapAndCall, format: "stl", steps: 4);
         var result = await WhitespaceMcpTools.StateAsync(paused.StateToken!);
-        await Assert.That(result.Status).IsEqualTo("ok");
+        await Assert.That(result.Status).IsEqualTo("completed");
         await Assert.That(result.Error).IsNull();
         var document = result.State!;
         await Assert.That(document.FormatVersion).IsEqualTo(1);
@@ -138,7 +138,7 @@ public sealed class WhitespaceMcpToolsTests
             Ws.HeapAndCall, format: "stl", steps: 4,
             includeStateSource: false);
         var bare = await WhitespaceMcpTools.StateAsync(paused.StateToken!);
-        await Assert.That(bare.Status).IsEqualTo("ok");
+        await Assert.That(bare.Status).IsEqualTo("completed");
         await Assert.That(bare.State!.Source).IsNull();
         await Assert.That(bare.State.SourceHash).IsNotNull();
         await Assert.That(bare.State.SourceHash!.Length).IsEqualTo(32);
@@ -148,7 +148,7 @@ public sealed class WhitespaceMcpToolsTests
         var raw = Ws.ToRaw(Ws.HeapAndCall);
         var byRaw = await WhitespaceMcpTools.StateAsync(
             paused.StateToken!, source: raw);
-        await Assert.That(byRaw.Status).IsEqualTo("ok");
+        await Assert.That(byRaw.Status).IsEqualTo("completed");
         await Assert.That(byRaw.State!.Source).IsNull();
         await Assert.That(byRaw.State.SourceHash)
             .IsEqualTo(bare.State.SourceHash);
@@ -158,12 +158,12 @@ public sealed class WhitespaceMcpToolsTests
         var byCustom = await WhitespaceMcpTools.StateAsync(
             paused.StateToken!, source: custom,
             alphabet: new WhitespaceCustomAlphabet("[S]", "[T]", "[L]"));
-        await Assert.That(byCustom.Status).IsEqualTo("ok");
+        await Assert.That(byCustom.Status).IsEqualTo("completed");
 
         var bySymbols = await WhitespaceMcpTools.StateAsync(
             paused.StateToken!, source: Ws.ToSymbols(Ws.HeapAndCall),
             format: "symbols");
-        await Assert.That(bySymbols.Status).IsEqualTo("ok");
+        await Assert.That(bySymbols.Status).IsEqualTo("completed");
         await Assert.That(bySymbols.State!.Source).IsNull();
 
         var mismatch = await WhitespaceMcpTools.StateAsync(
