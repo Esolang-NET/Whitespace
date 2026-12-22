@@ -15,9 +15,10 @@ The format is based on Keep a Changelog.
   netstandard2.0 build now references `System.Memory` 4.6.3 for the
   span types (in-box on netstandard2.1 and later, so only the
   netstandard2.0 dependency group gains it). One source-level
-  caveat: a bare `null` literal is now ambiguous between the
-  `string` and `ReadOnlySpan<char>` overloads and no longer
-  compiles; cast it, as in `Parse((string)null)`. Passing a `string`
+  caveat: a bare `null` literal (or an untyped `default`) is now
+  ambiguous between the `string` and `ReadOnlySpan<char>`
+  overloads and no longer compiles; cast it, as in
+  `Parse((string)null)`. Passing a `string`
   variable, a `char[]`, or a `Span<char>` is unaffected.
 
 - `Esolang.Whitespace.Generator`: the `WhitespaceProgram` item's

@@ -333,6 +333,15 @@ public sealed class McpCoverageTests
         await Assert.That(maxHeapEntries).IsEqualTo(1_000_000);
         await Assert.That(maxCallStackDepth).IsEqualTo(1_000_000);
         await Assert.That(maxIntegerBytes).IsEqualTo(65_536);
+        // Every cap is wired into the options object passed to the
+        // engine (the squaring run below proves that object reaches
+        // execution, via the integer-size cap).
+        var limits = WhitespaceMcpTools.ResourceLimits;
+        await Assert.That(limits.MaxStackDepth).IsEqualTo(maxStackDepth);
+        await Assert.That(limits.MaxHeapEntries).IsEqualTo(maxHeapEntries);
+        await Assert.That(limits.MaxCallStackDepth)
+            .IsEqualTo(maxCallStackDepth);
+        await Assert.That(limits.MaxIntegerBytes).IsEqualTo(maxIntegerBytes);
 
         var squaring = Ws.Push(2) + Ws.Mark("S") + Ws.Duplicate
             + Ws.Multiply + Ws.Jump("S");
