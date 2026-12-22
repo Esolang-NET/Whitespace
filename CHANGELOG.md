@@ -6,6 +6,23 @@ The format is based on Keep a Changelog.
 
 ## [Unreleased]
 
+### Added
+
+- `Esolang.Whitespace.Generator`: a `string?` input parameter is
+  now accepted, matching the Piet generator. A `null` argument
+  reads as empty input. A `string?` combined with a `string` input
+  or with another `string?` reports WS0004, and combined with a
+  `TextReader`/`PipeReader` input reports WS0005, as for the other
+  duplicate-input shapes.
+
+### Fixed
+
+- `Esolang.Whitespace.Generator`: the error stub for a
+  `ref readonly` parameter now repeats the `ref readonly` modifier
+  in the generated declaration, so the stub matches the defining
+  partial declaration instead of adding signature-mismatch errors
+  next to the WS0005 diagnostic.
+
 ## [4.1.2] - 2026-12-22
 
 ### Changed
