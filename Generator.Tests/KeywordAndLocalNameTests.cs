@@ -302,7 +302,7 @@ public sealed class KeywordAndLocalNameTests
 
     // The shared binder returns the raw token name in Abstractions
     // 4.1.1 and the escaped form (@event) for keyword names from
-    // the next release; the [EnumeratorCancellation] placement must
+    // 4.1.2; the [EnumeratorCancellation] placement must
     // match either form or the token from GetAsyncEnumerator is
     // silently unconsumed (CS8425).
     [Test]
