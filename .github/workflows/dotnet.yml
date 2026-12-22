@@ -216,7 +216,9 @@ jobs:
               <PackageReference Include="Esolang.Whitespace.Generator" Version="${pkg_version}" PrivateAssets="all" />
             </ItemGroup>
             <ItemGroup>
-              <WhitespaceProgram Include="hello-world.ws" />
+              <!-- Link metadata is the logical path SourcePath
+                   matches when WhitespaceLogicalPath is not set. -->
+              <WhitespaceProgram Include="hello-world.ws" Link="linked/hello-world.ws" />
             </ItemGroup>
           </Project>
           EOF
@@ -228,7 +230,7 @@ jobs:
 
           partial class WhitespaceProbe
           {
-              [GenerateWhitespaceMethod(SourcePath = "hello-world.ws")]
+              [GenerateWhitespaceMethod(SourcePath = "linked/hello-world.ws")]
               public static partial string HelloWorld();
           }
           EOF

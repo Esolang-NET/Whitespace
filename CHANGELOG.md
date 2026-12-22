@@ -18,8 +18,12 @@ The format is based on Keep a Changelog.
   caveat: a bare `null` literal (or an untyped `default`) is now
   ambiguous between the `string` and `ReadOnlySpan<char>`
   overloads and no longer compiles; cast it, as in
-  `Parse((string)null)`. Passing a `string`
-  variable, a `char[]`, or a `Span<char>` is unaffected.
+  `Parse((string)null)`; a method-group conversion such as
+  `var f = WhitespaceParser.Parse;` likewise no longer infers a
+  delegate type. Passing a `string` variable is unaffected, and
+  `char[]` / `Span<char>` arguments are newly accepted (a null
+  `char[]` binds to the span overload and reads as empty source,
+  unlike a null `string`, which throws).
 
 - `Esolang.Whitespace.Generator`: the `WhitespaceProgram` item's
   standard `Link` metadata is now honored as the logical path

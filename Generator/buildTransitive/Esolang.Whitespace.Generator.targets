@@ -68,7 +68,7 @@
     <!-- Create each destination directory explicitly (including the
          relative subdirectory for nested sources) instead of relying
          on the Copy task to create them as a side effect. -->
-    <MakeDir Directories="$(IntermediateOutputPath)WhitespaceGenerated/%(_WhitespaceGeneratedFile.WhitespaceRelativeDir)" />
+    <MakeDir Directories="$([System.IO.Path]::GetDirectoryName('%(_WhitespaceGeneratedFile.GeneratedPath)'))" />
 
     <!-- Copy .ws source as AdditionalText verbatim (text only, no encoding) -->
     <Copy SourceFiles="%(_WhitespaceGeneratedFile.FullPath)"

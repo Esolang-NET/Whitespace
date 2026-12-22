@@ -323,7 +323,7 @@ public sealed class McpCoverageTests
         // cap here raced the 30 s timeout cap under load (observed
         // locally: timeout instead of runtime_error), so the wiring
         // is proven through the integer-size limit instead, which a
-        // squaring loop reaches in about twenty steps:
+        // squaring loop reaches in about twenty iterations:
         // push 2; S: duplicate; multiply; jump S.
         var maxStackDepth = WhitespaceMcpTools.MaxStackDepth;
         var maxHeapEntries = WhitespaceMcpTools.MaxHeapEntries;

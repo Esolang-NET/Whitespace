@@ -297,6 +297,7 @@ public sealed class StepEngineTests
             Ws.PrintA, timeoutMs: 1, timeoutToken: timeoutSource.Token);
         await Assert.That(run.Status).IsEqualTo("timeout");
         await Assert.That(run.Steps).IsEqualTo(0);
+        await Assert.That(run.Error).Contains("timed out after 1 ms");
         await Assert.That(run.StateToken).IsNull();
 
         // Execution timeouts carry a resumable token in both forms.

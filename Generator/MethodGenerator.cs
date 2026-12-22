@@ -214,7 +214,7 @@ public sealed partial class MethodGenerator : IIncrementalGenerator
                         /// combined with custom tokens. When neither
                         /// <see cref="Syntax"/> nor custom tokens are
                         /// specified here, the specification is inherited
-                        /// from a <see cref="WhitespaceDefaultsAttribute"/>
+                        /// from a <see cref="{{DefaultsAttributeName}}"/>
                         /// on the containing type (innermost first) or the
                         /// assembly; when no scope specifies one, the
                         /// built-in default applies (Stl for inline

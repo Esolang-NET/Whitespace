@@ -10,8 +10,9 @@ whose programs consist only of space, tab, and linefeed characters.
 
 > **Version note:** This README describes **4.1.2**. The state-token
 > JSON inspection (`state` subcommand / `whitespace_state` tool),
-> `string?` Generator input, and the `ReadOnlySpan<char>` parser
-> overloads were added after 4.1.2 and are not yet released.
+> `string?` Generator input, the `ReadOnlySpan<char>` parser
+> overloads, and `Link` metadata as the `WhitespaceProgram`
+> logical path were added after 4.1.2 and are not yet released.
 
 Part of [Esolang-NET](https://github.com/Esolang-NET), alongside
 Brainfuck, Piet, and Funge implementations sharing the same

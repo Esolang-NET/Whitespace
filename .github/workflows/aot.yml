@@ -180,17 +180,20 @@ jobs:
           with zipfile.ZipFile(packages[0]) as archive:
               # tools/<tfm>/any/dotnet-whitespace-mcp.dll; derive the
               # directory instead of hard-coding the TFM.
-              entry = next(
+              entries = [
                   name for name in archive.namelist()
-                  if name.endswith("/any/dotnet-whitespace-mcp.dll"))
-              prefix = entry.rsplit("/", 1)[0] + "/"
+                  if name.endswith("/any/dotnet-whitespace-mcp.dll")]
+              assert len(entries) == 1, entries
+              prefix = entries[0].rsplit("/", 1)[0] + "/"
               for name in archive.namelist():
                   if name.startswith(prefix) and not name.endswith("/"):
-                      target = os.path.join(stage, os.path.basename(name))
+                      # Preserve any subdirectory structure below the
+                      # tools directory instead of flattening names.
+                      target = os.path.join(stage, name[len(prefix):])
+                      os.makedirs(os.path.dirname(target), exist_ok=True)
                       with open(target, "wb") as f:
                           f.write(archive.read(name))
           PY
-          ls "$stage"
           printf '#!/bin/sh\nexec dotnet "%s/dotnet-whitespace-mcp.dll" "$@"\n' "$stage" > "$stage/probe-any"
           chmod +x "$stage/probe-any"
           version=$(python3 -c "import json; print(json.load(open('Interpreter.Mcp/.mcp/server.json', encoding='utf-8'))['version'])")

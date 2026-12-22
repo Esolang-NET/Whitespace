@@ -235,6 +235,56 @@ public sealed class WhitespaceParserTests
 
         // Empty span is an empty program, like the empty string.
         await Assert.That(empty.Instructions).IsEmpty();
+
+        // Comments inside the slice are ignored, and positions
+        // (including line/column) are relative to the slice start,
+        // not to the backing buffer.
+        var padded = "zzzzcomment\nSSSTLLLL".ToCharArray();
+        var fromPadded = WhitespaceParser.Parse(
+            padded.AsSpan(4), WhitespaceAlphabet.Stl);
+        await Assert.That(fromPadded.CanonicalSource).IsEqualTo("SSSTLLLL");
+        await Assert.That(fromPadded.Instructions[0].Position.Offset)
+            .IsEqualTo(8);
+        await Assert.That(fromPadded.Instructions[0].Position.Line)
+            .IsEqualTo(2);
+        await Assert.That(fromPadded.Instructions[0].Position.Column)
+            .IsEqualTo(1);
+
+        // A parse error inside a slice reports slice-relative
+        // positions in both forms.
+        var badSliceOk = WhitespaceParser.TryParse(
+            "zzSTT".AsSpan(2), out var badSlice, out var badSliceError,
+            WhitespaceAlphabet.Stl);
+        await Assert.That(badSliceOk).IsFalse();
+        await Assert.That(badSlice).IsNull();
+        await Assert.That(badSliceError!.Position.Offset).IsEqualTo(0);
+        var thrown = Assert.Throws<WhitespaceParseException>(() =>
+            WhitespaceParser.Parse(
+                "zzSTT".AsSpan(2), WhitespaceAlphabet.Stl));
+        await Assert.That(thrown.Position.Offset).IsEqualTo(0);
+
+        // A multi-character custom token straddling the slice end
+        // does not match, even though the backing buffer continues:
+        // the slice is the whole source.
+        var bracketed = WhitespaceAlphabet.Create("[S]", "[T]", "[L]");
+        var straddled = WhitespaceParser.Convert(
+            "[S][S][T".AsSpan(), bracketed, WhitespaceAlphabet.Stl);
+        await Assert.That(straddled).IsEqualTo("SS");
+        var whole = WhitespaceParser.Convert(
+            "[S][S][T]".AsSpan(), bracketed, WhitespaceAlphabet.Stl);
+        await Assert.That(whole).IsEqualTo("SST");
+
+        // Empty span in the other two forms.
+        var emptyTryOk = WhitespaceParser.TryParse(
+            default(ReadOnlySpan<char>), out var emptyProgram,
+            out var emptyError);
+        await Assert.That(emptyTryOk).IsTrue();
+        await Assert.That(emptyProgram!.Instructions).IsEmpty();
+        await Assert.That(emptyError).IsNull();
+        var emptyConverted = WhitespaceParser.Convert(
+            default(ReadOnlySpan<char>),
+            WhitespaceAlphabet.Stl, WhitespaceAlphabet.Raw);
+        await Assert.That(emptyConverted).IsEqualTo(string.Empty);
     }
 
     [Test]

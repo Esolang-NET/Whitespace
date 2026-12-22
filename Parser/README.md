@@ -17,4 +17,6 @@ larger buffer parses without copying it into a new string first
 (positions are relative to the slice). Note that a bare `null`
 literal (or an untyped `default`) is ambiguous between the
 `string` and `ReadOnlySpan<char>` overloads; cast it, as in
-`(string)null`.
+`(string)null`. A method-group conversion such as
+`var f = WhitespaceParser.Parse;` likewise no longer infers a
+delegate type.
