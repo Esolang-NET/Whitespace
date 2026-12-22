@@ -6,6 +6,10 @@ The format is based on Keep a Changelog.
 
 ## [Unreleased]
 
+### Fixed
+
+- `Esolang.Whitespace.Generator`: keyword-named methods, parameters, and containing types (for example `partial class @class` with `partial string @event(string @class)`) now compile in both the success path and the throwing error stub; the generated declaration escapes keyword and contextual-keyword identifiers instead of emitting the bare keyword. Generated local and label names no longer collide with user names in scope: when a parameter, a method type parameter, or a containing-type member already uses a generated name (for example a `string __wsStack` input parameter or a `<__wsHeap>` type parameter), every generated local and label is prefixed until it is unique, instead of failing with CS0136/CS0412 or shadowing the member.
+
 ## [4.1.1] - 2026-12-21
 
 ### Fixed
