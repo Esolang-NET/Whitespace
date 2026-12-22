@@ -292,7 +292,8 @@ public sealed class GeneratorShapeTests
             .IsEqualTo(GeneratorHarness.InvokeStatic(
                 assembly, "Demo.Sample", "EchoNumberNullableString", ""));
         await Assert.That(GeneratorHarness.InvokeStatic(
-            assembly, "Demo.Sample", "EchoNumberNullableString", "42\n")).IsEqualTo("42\n");
+            assembly, "Demo.Sample", "EchoNumberNullableString", "42\n"))
+            .IsEqualTo("42" + Environment.NewLine);
         await Assert.That(GeneratorHarness.InvokeStatic(
             assembly, "Demo.Sample", "EchoKeyword", [null]))
             .IsEqualTo(GeneratorHarness.InvokeStatic(
