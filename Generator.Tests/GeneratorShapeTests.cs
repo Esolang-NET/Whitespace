@@ -178,6 +178,168 @@ public sealed class GeneratorShapeTests
             assembly, "Demo.Sample", "EchoString", "Z")).IsEqualTo("Z");
     }
 
+    // A string? input is accepted like the Piet generator's: the
+    // shared binder leaves it unhandled and this generator
+    // normalizes it to the string input, with a null argument
+    // reading as empty input. Keyword-named and generic-method
+    // combinations compile and run the same way.
+    [Test]
+    public async Task NullableStringInput_GeneratesExecutableCode()
+    {
+        var (output, diagnostics, generated) = GeneratorHarness.Run($$"""
+            {{GeneratorHarness.Header}}
+            namespace Demo;
+            public static partial class Sample
+            {
+                [GenerateWhitespaceMethod("{{GeneratorHarness.EchoChar}}")]
+                public static partial string EchoNullableString(string? input = null);
+
+                [GenerateWhitespaceMethod("{{GeneratorHarness.EchoNumber}}")]
+                public static partial string EchoNumberNullableString(string? input);
+
+                [GenerateWhitespaceMethod("{{GeneratorHarness.EchoChar}}")]
+                public static partial string EchoKeyword(string? @event);
+
+                [GenerateWhitespaceMethod("{{GeneratorHarness.EchoChar}}")]
+                public static partial string EchoGeneric<T>(string? input)
+                    where T : class;
+
+                // The normalization preserves the rest of the
+                // binding: output writer, logger, and cancellation
+                // token alongside the string? input, in any order.
+                [GenerateWhitespaceMethod("{{GeneratorHarness.EchoChar}}")]
+                public static partial void EchoWriterNullable(
+                    CancellationToken cancellationToken,
+                    ILogger logger,
+                    TextWriter output,
+                    string? input);
+
+                [GenerateWhitespaceMethod("{{GeneratorHarness.EchoChar}}")]
+                public static partial Task<string> EchoTaskNullable(string? input);
+
+                // Awaited I/O through the writer, with the string?
+                // input read asynchronously.
+                [GenerateWhitespaceMethod("{{GeneratorHarness.EchoChar}}")]
+                public static partial Task EchoTaskWriterNullable(
+                    string? input, TextWriter output);
+
+                [GenerateWhitespaceMethod("{{GeneratorHarness.EchoChar}}")]
+                public static partial IAsyncEnumerable<byte> EchoAsyncEnumerableNullable(
+                    string? input, CancellationToken cancellationToken = default);
+
+                // A string? named like a generated local, and an
+                // await-named string? (valid unescaped in the
+                // non-async defining declaration, a keyword in the
+                // async generated body, so it must stay escaped).
+                [GenerateWhitespaceMethod("{{GeneratorHarness.EchoChar}}")]
+                public static partial string EchoCollision(string? __wsInput);
+
+                [GenerateWhitespaceMethod("{{GeneratorHarness.EchoChar}}")]
+                public static partial Task EchoAwaitKeyword(
+                    string? await, TextWriter output);
+            }
+
+            public partial class InstanceSample
+            {
+                readonly ILogger logger = null!;
+
+                // Instance method with a member logger: the
+                // normalization preserves the logger binding.
+                [GenerateWhitespaceMethod("{{GeneratorHarness.EchoChar}}")]
+                public partial string EchoInstance(string? input);
+            }
+
+            #nullable disable
+            public static partial class ObliviousSample
+            {
+                // Oblivious string input (nullable annotations
+                // disabled): bound by the shared binder as the
+                // string input, and a null argument likewise reads
+                // as empty input.
+                [GenerateWhitespaceMethod("{{GeneratorHarness.EchoChar}}")]
+                public static partial string EchoOblivious(string input);
+            }
+            #nullable enable
+            """);
+        await AssertNoGeneratorErrors(diagnostics);
+        await Assert.That(generated).IsNotNull();
+        await Assert.That(generated!.Contains("string? input")).IsTrue();
+        await Assert.That(generated.Contains(
+            "new global::System.IO.StringReader(input ?? string.Empty)")).IsTrue();
+        await Assert.That(generated.Contains(
+            "new global::System.IO.StringReader(@event ?? string.Empty)")).IsTrue();
+        await Assert.That(generated.Contains(
+            "new global::System.IO.StringReader(@await ?? string.Empty)")).IsTrue();
+        // The member logger binding survives the normalization.
+        await Assert.That(generated.Contains("LogInstruction(this.logger,")).IsTrue();
+        var errors = output.GetDiagnostics()
+            .Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)
+            .Select(static diagnostic => diagnostic.ToString())
+            .ToArray();
+        await Assert.That(errors).IsEmpty()
+            .Because("generated code must compile for a string? input");
+        var assembly = GeneratorHarness.Emit(output);
+        // Null reads as empty input: read-char at end of input
+        // stores NUL, read-number stores 0, exactly like "".
+        await Assert.That(GeneratorHarness.InvokeStatic(
+            assembly, "Demo.Sample", "EchoNullableString", [null]))
+            .IsEqualTo(GeneratorHarness.InvokeStatic(
+                assembly, "Demo.Sample", "EchoNullableString", ""));
+        await Assert.That(GeneratorHarness.InvokeStatic(
+            assembly, "Demo.Sample", "EchoNullableString", "Z")).IsEqualTo("Z");
+        await Assert.That(GeneratorHarness.InvokeStatic(
+            assembly, "Demo.Sample", "EchoNumberNullableString", [null]))
+            .IsEqualTo(GeneratorHarness.InvokeStatic(
+                assembly, "Demo.Sample", "EchoNumberNullableString", ""));
+#pragma warning disable RS1035 // The expected newline is the platform one the generated code uses.
+        await Assert.That(GeneratorHarness.InvokeStatic(
+            assembly, "Demo.Sample", "EchoNumberNullableString", "42\n"))
+            .IsEqualTo("42" + Environment.NewLine);
+#pragma warning restore RS1035
+        await Assert.That(GeneratorHarness.InvokeStatic(
+            assembly, "Demo.Sample", "EchoKeyword", [null]))
+            .IsEqualTo(GeneratorHarness.InvokeStatic(
+                assembly, "Demo.Sample", "EchoKeyword", ""));
+        var generic = assembly.GetType("Demo.Sample")!
+            .GetMethod("EchoGeneric")!.MakeGenericMethod(typeof(string));
+        await Assert.That(generic.Invoke(null, [null]))
+            .IsEqualTo(generic.Invoke(null, [""]));
+        await Assert.That(generic.Invoke(null, ["Z"])).IsEqualTo("Z");
+        var writer = new StringWriter();
+        GeneratorHarness.InvokeStatic(
+            assembly, "Demo.Sample", "EchoWriterNullable",
+            CancellationToken.None, null, writer, null);
+        await Assert.That(writer.ToString()).IsEqualTo("\0");
+        var task = (Task<string>)GeneratorHarness.InvokeStatic(
+            assembly, "Demo.Sample", "EchoTaskNullable", [null])!;
+        await Assert.That(await task).IsEqualTo("\0");
+        await Assert.That(GeneratorHarness.InvokeStatic(
+            assembly, "Demo.ObliviousSample", "EchoOblivious", [null]))
+            .IsEqualTo(GeneratorHarness.InvokeStatic(
+                assembly, "Demo.ObliviousSample", "EchoOblivious", ""));
+        var asyncWriter = new StringWriter();
+        await (Task)GeneratorHarness.InvokeStatic(
+            assembly, "Demo.Sample", "EchoTaskWriterNullable", null, asyncWriter)!;
+        await Assert.That(asyncWriter.ToString()).IsEqualTo("\0");
+        var asyncEnumerable = (IAsyncEnumerable<byte>)GeneratorHarness.InvokeStatic(
+            assembly, "Demo.Sample", "EchoAsyncEnumerableNullable",
+            null, CancellationToken.None)!;
+        var bytes = new List<byte>();
+        await foreach (var b in asyncEnumerable)
+            bytes.Add(b);
+        await Assert.That(bytes).IsEquivalentTo(new byte[] { 0 });
+        await Assert.That(GeneratorHarness.InvokeStatic(
+            assembly, "Demo.Sample", "EchoCollision", [null])).IsEqualTo("\0");
+        var awaitWriter = new StringWriter();
+        await (Task)GeneratorHarness.InvokeStatic(
+            assembly, "Demo.Sample", "EchoAwaitKeyword", null, awaitWriter)!;
+        await Assert.That(awaitWriter.ToString()).IsEqualTo("\0");
+        var instance = Activator.CreateInstance(
+            assembly.GetType("Demo.InstanceSample")!)!;
+        await Assert.That(instance.GetType().GetMethod("EchoInstance")!
+            .Invoke(instance, [null])).IsEqualTo("\0");
+    }
+
     [Test]
     public async Task InstructionKindsAndRuntimeFeatures_GenerateCompilableCode()
     {

@@ -93,9 +93,10 @@ The same shapes as the other Esolang-NET generators:
   forms, `IEnumerable<byte>` and `IAsyncEnumerable<byte>` (UTF-8
   output bytes). String-like returns collect the output text; an
   empty output is `""`, including for nullable returns.
-- Input parameter (at most one): `string`, `System.IO.TextReader`, or
-  `System.IO.Pipelines.PipeReader` (UTF-8). Read-char at end of input
-  stores NUL; read-number at end of input stores 0.
+- Input parameter (at most one): `string`, `string?`,
+  `System.IO.TextReader`, or `System.IO.Pipelines.PipeReader`
+  (UTF-8). Read-char at end of input stores NUL; read-number at
+  end of input stores 0.
 - Output parameter (at most one, not combined with an
   output-collecting return): `System.IO.TextWriter` or
   `System.IO.Pipelines.PipeWriter` (UTF-8). Output is flushed after
@@ -110,7 +111,7 @@ The same shapes as the other Esolang-NET generators:
 
 Nullable reader/writer parameters are treated as
 `TextReader.Null`/`TextWriter.Null` (input reads as EOF, output is
-discarded).
+discarded), and a `null` `string?` input reads as empty input.
 
 ## Generated code
 

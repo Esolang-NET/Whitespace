@@ -59,7 +59,7 @@ public static class DiagnosticDescriptors
     public static readonly DiagnosticDescriptor NotSupportParameterPattern = new(
         id: "WS0005",
         title: "Unsupported parameter pattern",
-        messageFormat: "The method '{0}' uses an unsupported parameter combination (at most one input, one output, one CancellationToken, and one ILogger, none by ref/out/in)",
+        messageFormat: "The method '{0}' uses an unsupported parameter combination (at most one input, one output, one CancellationToken, and one ILogger, none by ref/out/in/ref readonly)",
         category: Category,
         defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true);

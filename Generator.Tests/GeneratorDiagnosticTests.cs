@@ -113,9 +113,13 @@ public sealed class GeneratorDiagnosticTests
             ($$"""[GenerateWhitespaceMethod("{{printA}}")] public static partial IEnumerable<int> M();""", "WS0002"),
             ($$"""[GenerateWhitespaceMethod("{{printA}}")] public static partial ref string M();""", "WS0002"),
             ($$"""[GenerateWhitespaceMethod("{{printA}}")] public static partial ref readonly string M();""", "WS0002"),
-            // WS0003: unsupported parameter type.
+            // WS0003: unsupported parameter type. A string? next to
+            // another unsupported parameter is normalized into the
+            // input, and the unsupported parameter is reported.
             ($$"""[GenerateWhitespaceMethod("{{printA}}")] public static partial string M(int value);""", "WS0003"),
             ($$"""[GenerateWhitespaceMethod("{{echo}}")] public static partial string M(string input, int value);""", "WS0003"),
+            ($$"""[GenerateWhitespaceMethod("{{echo}}")] public static partial string M(string? input, int value);""", "WS0003"),
+            ($$"""[GenerateWhitespaceMethod("{{echo}}")] public static partial string M(int value, string? input);""", "WS0003"),
             // WS0004: duplicated parameter type.
             ($$"""[GenerateWhitespaceMethod("{{echo}}")] public static partial string M(string a, string b);""", "WS0004"),
             ($$"""[GenerateWhitespaceMethod("{{echo}}")] public static partial string M(TextReader a, TextReader b);""", "WS0004"),
@@ -125,8 +129,29 @@ public sealed class GeneratorDiagnosticTests
             ($$"""[GenerateWhitespaceMethod("{{printA}}")] public static partial string M(CancellationToken a, CancellationToken b);""", "WS0004"),
             ($$"""[GenerateWhitespaceMethod("{{printA}}")] public static partial string M(ILogger a, ILogger b);""", "WS0004"),
             ($$"""[GenerateWhitespaceMethod("{{printA}}")] public static partial string M(ILogger a, ILogger<object> b);""", "WS0004"),
-            // WS0005: different types competing for one role.
+            // WS0004: a string? competing with a string input (in
+            // either order) or with another string?, like the Piet
+            // generator's duplicate diagnostic for the same shapes.
+            ($$"""[GenerateWhitespaceMethod("{{echo}}")] public static partial string M(string a, string? b);""", "WS0004"),
+            ($$"""[GenerateWhitespaceMethod("{{echo}}")] public static partial string M(string? a, string b);""", "WS0004"),
+            ($$"""[GenerateWhitespaceMethod("{{echo}}")] public static partial string M(string? a, string? b);""", "WS0004"),
+            // WS0005: different types competing for one role,
+            // including a string? against a reader input.
             ($$"""[GenerateWhitespaceMethod("{{echo}}")] public static partial string M(string a, TextReader b);""", "WS0005"),
+            ($$"""[GenerateWhitespaceMethod("{{echo}}")] public static partial string M(TextReader a, string? b);""", "WS0005"),
+            ($$"""[GenerateWhitespaceMethod("{{echo}}")] public static partial string M(string? a, PipeReader b);""", "WS0005"),
+            ($$"""[GenerateWhitespaceMethod("{{echo}}")] public static partial string M(string? a, TextReader b);""", "WS0005"),
+            ($$"""[GenerateWhitespaceMethod("{{echo}}")] public static partial string M(PipeReader a, string? b);""", "WS0005"),
+            ($$"""[GenerateWhitespaceMethod("{{echo}}")] public static partial string M(TextReader? a, string? b);""", "WS0005"),
+            // A duplicate input wins over an unsupported parameter
+            // elsewhere, as the binder's duplicate error does.
+            ($$"""[GenerateWhitespaceMethod("{{echo}}")] public static partial string M(string? a, string? b, TextReader c);""", "WS0004"),
+            ($$"""[GenerateWhitespaceMethod("{{echo}}")] public static partial string M(string a, string? b, int c);""", "WS0004"),
+            ($$"""[GenerateWhitespaceMethod("{{echo}}")] public static partial string M(int c, string? a, string b);""", "WS0004"),
+            // Same-named parameters (CS0100 in the consumer code)
+            // still blame the second input parameter.
+            ($$"""[GenerateWhitespaceMethod("{{echo}}")] public static partial string M(string? a, TextReader a);""", "WS0005"),
+            ($$"""[GenerateWhitespaceMethod("{{echo}}")] public static partial string M(string? a, string a);""", "WS0004"),
             ($$"""[GenerateWhitespaceMethod("{{echo}}")] public static partial string M(TextReader a, PipeReader b);""", "WS0005"),
             ($$"""[GenerateWhitespaceMethod("{{echo}}")] public static partial string M(PipeReader a, string b);""", "WS0005"),
             ($$"""[GenerateWhitespaceMethod("{{printA}}")] public static partial void M(TextWriter a, PipeWriter b);""", "WS0005"),
@@ -136,6 +161,11 @@ public sealed class GeneratorDiagnosticTests
             ($$"""[GenerateWhitespaceMethod("{{echo}}")] public static partial string M(ref string input);""", "WS0005"),
             ($$"""[GenerateWhitespaceMethod("{{echo}}")] public static partial string M(out string input);""", "WS0005"),
             ($$"""[GenerateWhitespaceMethod("{{echo}}")] public static partial string M(in string input);""", "WS0005"),
+            ($$"""[GenerateWhitespaceMethod("{{echo}}")] public static partial string M(ref readonly string input);""", "WS0005"),
+            ($$"""[GenerateWhitespaceMethod("{{echo}}")] public static partial string M(ref string? input);""", "WS0005"),
+            ($$"""[GenerateWhitespaceMethod("{{echo}}")] public static partial string M(out string? input);""", "WS0005"),
+            ($$"""[GenerateWhitespaceMethod("{{echo}}")] public static partial string M(in string? input);""", "WS0005"),
+            ($$"""[GenerateWhitespaceMethod("{{echo}}")] public static partial string M(ref readonly string? input);""", "WS0005"),
             ($$"""[GenerateWhitespaceMethod("{{echo}}")] public static partial string M(params string[] input);""", "WS0003"),
             // WS0006: output parameter combined with a returning type.
             ($$"""[GenerateWhitespaceMethod("{{printA}}")] public static partial string M(TextWriter output);""", "WS0006"),
@@ -145,6 +175,62 @@ public sealed class GeneratorDiagnosticTests
         };
         foreach (var (body, id) in cases)
             await AssertDiagnostic(Wrap(body), id);
+    }
+
+    // With a string? in the signature, the diagnostic still lands
+    // on the parameter the binder would have blamed had it bound
+    // the string? in declaration order: the second input parameter
+    // for a duplicate, and the unsupported parameter (not the
+    // supported string?) for WS0003.
+    [Test]
+    public async Task NullableStringDiagnostics_PointAtTheOffendingParameter()
+    {
+        var echo = GeneratorHarness.EchoChar;
+        var cases = new (string Body, string Id, string SpanText, string MessagePart)[]
+        {
+            ($$"""[GenerateWhitespaceMethod("{{echo}}")] public static partial string M(string? a, string b);""",
+                "WS0004", "string b", "'string'"),
+            ($$"""[GenerateWhitespaceMethod("{{echo}}")] public static partial string M(string a, string? b);""",
+                "WS0004", "string? b", "'string?'"),
+            ($$"""[GenerateWhitespaceMethod("{{echo}}")] public static partial string M(string? a, string? b, TextReader c);""",
+                "WS0004", "string? b", "'string?'"),
+            ($$"""[GenerateWhitespaceMethod("{{echo}}")] public static partial string M(string? a, TextReader b);""",
+                "WS0005", "TextReader b", "'M'"),
+            ($$"""[GenerateWhitespaceMethod("{{echo}}")] public static partial string M(TextReader a, string? b);""",
+                "WS0005", "string? b", "'M'"),
+            ($$"""[GenerateWhitespaceMethod("{{echo}}")] public static partial string M(string? input, int value);""",
+                "WS0003", "int value", "'value'"),
+            ($$"""[GenerateWhitespaceMethod("{{echo}}")] public static partial string M(int value, string? input);""",
+                "WS0003", "int value", "'value'"),
+            ($$"""[GenerateWhitespaceMethod("{{echo}}")] public static partial string M(ref readonly string? input);""",
+                "WS0005", "ref readonly string? input", "'M'"),
+        };
+        foreach (var (body, id, spanText, messagePart) in cases)
+        {
+            var source = Wrap(body);
+            var (output, diagnostics, _) = GeneratorHarness.Run(source);
+            var diagnostic = diagnostics.Single(
+                d => d.Id.StartsWith("WS", StringComparison.Ordinal));
+            await Assert.That(diagnostic.Id).IsEqualTo(id);
+            // The span lies within that parameter's declaration
+            // text (the binder reports the parameter location,
+            // whose exact span is the identifier).
+            var span = diagnostic.Location.SourceSpan;
+            var declarationStart = source.IndexOf(spanText, StringComparison.Ordinal);
+            await Assert.That(declarationStart >= 0
+                && span.Start >= declarationStart
+                && span.End <= declarationStart + spanText.Length).IsTrue()
+                .Because($"span '{source.Substring(span.Start, span.Length)}' "
+                    + $"should lie within '{spanText}'");
+            await Assert.That(diagnostic.GetMessage()).Contains(messagePart);
+            // The error stub still compiles against the defining
+            // declaration (including the ref readonly modifier).
+            var errors = output.GetDiagnostics()
+                .Where(static d => d.Severity == DiagnosticSeverity.Error)
+                .Select(static d => d.ToString())
+                .ToArray();
+            await Assert.That(errors).IsEmpty();
+        }
     }
 
     [Test]
@@ -182,6 +268,14 @@ public sealed class GeneratorDiagnosticTests
         await AssertDiagnostic(Wrap($$"""
             [GenerateWhitespaceMethod("{{printA}}")]
             public static partial string M(TextReader input);
+            """), "WS0009");
+        await AssertDiagnostic(Wrap($$"""
+            [GenerateWhitespaceMethod("{{printA}}")]
+            public static partial string M(string? input);
+            """), "WS0009");
+        await AssertDiagnostic(Wrap($$"""
+            [GenerateWhitespaceMethod("{{printA}}")]
+            public static partial string M(string? @event);
             """), "WS0009");
 
         // WS0012: output writer provided but not required.

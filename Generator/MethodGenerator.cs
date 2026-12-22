@@ -437,7 +437,8 @@ public sealed partial class MethodGenerator : IIncrementalGenerator
                 methodSymbol.ReturnType.ToDisplayString());
         }
 
-        var binding = MethodSignatureBinder.Bind(methodSymbol, types);
+        var binding = NormalizeNullableStringInputBinding(
+            methodSymbol, MethodSignatureBinder.Bind(methodSymbol, types), types);
         if (binding is { IsValid: true, UnhandledParameters.Count: > 0 })
         {
             var parameter = binding.UnhandledParameters[0];
@@ -559,6 +560,115 @@ public sealed partial class MethodGenerator : IIncrementalGenerator
                 new object[] { parameter.Type.ToDisplayString() })
             : (DiagnosticDescriptors.NotSupportParameterPattern, location,
                 new object[] { methodSymbol.Name });
+
+    // The shared binder binds only a non-nullable (or oblivious)
+    // string parameter as the input; a string? parameter is left
+    // unhandled. Until the binder accepts it, normalize that shape
+    // here, in the same form as the Piet generator: a lone string?
+    // becomes the string input (a null argument reads as empty
+    // input, through the `?? string.Empty` the emission already
+    // applies to the string input expression), and a string?
+    // competing with another input parameter becomes the
+    // duplicate-input error the binder would have produced had it
+    // bound the string? in declaration order: the second input
+    // parameter in declaration order is the duplicate, whichever
+    // side the string? is on, and that error wins over an
+    // unsupported parameter elsewhere, as the binder's duplicate
+    // error does. Any other unhandled parameter stays unhandled,
+    // so it still reports WS0003 (naming that parameter, not the
+    // supported string?).
+    static MethodSignatureBinding NormalizeNullableStringInputBinding(
+        IMethodSymbol methodSymbol,
+        MethodSignatureBinding binding,
+        KnownTypes types)
+    {
+        if (!binding.IsValid || binding.UnhandledParameters.Count == 0)
+        {
+            return binding;
+        }
+
+        var nullableStringParameters = binding.UnhandledParameters
+            .Where(p => IsNullableOrObliviousStringParameter(p, types))
+            .ToImmutableArray();
+
+        if (nullableStringParameters.Length == 0)
+        {
+            return binding;
+        }
+
+        // Every parameter competing for the input role, in
+        // declaration order: the string? parameters the binder
+        // left unhandled, plus the input it did bind. The bound
+        // parameter is the handled, by-value parameter of the
+        // bound kind whose name the binder's expression refers
+        // to; the handled/kind conditions keep the match correct
+        // even for same-named parameters (CS0100), where the
+        // string? can share the bound input's name.
+        var candidates = nullableStringParameters
+            .Select(p => (Parameter: p, Kind: MethodInputKind.String))
+            .ToList();
+        if (binding.HasExplicitInput)
+        {
+            var bound = methodSymbol.Parameters.First(p =>
+                Utils.MatchesBinderName(p.Name, binding.InputExpression)
+                && p.RefKind == RefKind.None
+                && !binding.UnhandledParameters.Any(u => u.Ordinal == p.Ordinal)
+                && (binding.InputKind switch
+                {
+                    MethodInputKind.String => types.IsString(p.Type, false),
+                    MethodInputKind.TextReader => types.IsTextReader(p.Type),
+                    _ => types.IsPipeReader(p.Type),
+                }));
+            candidates.Add((bound, binding.InputKind));
+        }
+        candidates.Sort(static (x, y) => x.Parameter.Ordinal.CompareTo(y.Parameter.Ordinal));
+
+        if (candidates.Count > 1)
+        {
+            var duplicate = candidates[1].Parameter;
+            return new MethodSignatureBinding(
+                binding.ReturnKind,
+                candidates[0].Kind,
+                binding.OutputKind,
+                Utils.EscapeIdentifier(candidates[0].Parameter.Name),
+                binding.OutputExpression,
+                binding.CancellationTokenName,
+                binding.LoggerExpression,
+                binding.IsLoggerFromParameter,
+                [],
+                new DuplicateInput(duplicate, candidates[0].Kind, duplicate.Locations.FirstOrDefault()));
+        }
+
+        var inputParameter = nullableStringParameters[0];
+        return new MethodSignatureBinding(
+            binding.ReturnKind,
+            MethodInputKind.String,
+            binding.OutputKind,
+            // Escaped like the binder's own input expressions, so a
+            // keyword-named parameter (@event) stays an identifier
+            // where the emission embeds it.
+            Utils.EscapeIdentifier(inputParameter.Name),
+            binding.OutputExpression,
+            binding.CancellationTokenName,
+            binding.LoggerExpression,
+            binding.IsLoggerFromParameter,
+            binding.UnhandledParameters
+                .Where(p => !IsNullableOrObliviousStringParameter(p, types))
+                .ToImmutableArray(),
+            null);
+    }
+
+    // Mirrors the Piet generator's predicate, oblivious included:
+    // the binder currently binds an oblivious string itself, so in
+    // practice only an annotated string? reaches the normalization,
+    // but the shape stays correct if that ever changes. The RefKind
+    // guard keeps a ref/in/out/ref readonly string? out even though the binder
+    // already rejects ref-kind parameters before leaving anything
+    // unhandled.
+    static bool IsNullableOrObliviousStringParameter(IParameterSymbol parameter, KnownTypes types)
+        => parameter.RefKind == RefKind.None
+            && types.IsString(parameter.Type, null)
+            && parameter.NullableAnnotation != NullableAnnotation.NotAnnotated;
 
     // The empty name is the None/unbound fallback; it is the
     // initial value instead of a switch arm, because the duplicate

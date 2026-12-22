@@ -191,6 +191,7 @@ public sealed partial class MethodGenerator
             RefKind.In => "in ",
             RefKind.Out => "out ",
             RefKind.Ref => "ref ",
+            RefKind.RefReadOnlyParameter => "ref readonly ",
             _ => string.Empty,
         });
         builder.Append(TypeDisplay(parameter.Type));
@@ -376,6 +377,11 @@ public sealed partial class MethodGenerator
 
             if (usesInput)
             {
+                // The input expression is a single (escaped)
+                // parameter name, and the coalesce sits in argument
+                // position, so `name ?? string.Empty` needs no
+                // further parenthesization: a null string? (or
+                // oblivious) input reads as empty input.
                 Line(binding.InputKind switch
                 {
                     MethodInputKind.String =>
