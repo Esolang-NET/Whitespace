@@ -41,7 +41,7 @@ jobs:
           matched=false
           while IFS= read -r file; do
             case "$file" in
-              Interpreter/*|Interpreter.Step/*|Interpreter.Mcp/*|Processor/*|Parser/*|share/*|Directory.Build.props|Directory.Build.targets|global.json|.github/workflows/aot.yml)
+              Interpreter/*|Interpreter.Step/*|Interpreter.Mcp/*|Processor/*|Parser/*|share/*|Directory.Build.props|Directory.Build.targets|global.json|.github/workflows/aot.yml|.github/workflows/release.yml|.github/workflows/publish-mcp.yml|.github/scripts/*)
                 echo "Matched: $file"
                 matched=true
                 break
@@ -103,6 +103,84 @@ jobs:
         run: |
           dotnet pack ${{ env.PROJECT_PATH }} -r ${{ matrix.rid }} -c Release -o artifacts/
           dotnet pack Interpreter.Mcp/Esolang.Whitespace.Interpreter.Mcp.csproj -r ${{ matrix.rid }} -c Release -o artifacts/
+
+      # The release publish job runs on Linux, so it cannot execute the
+      # win-x64 binary that goes into the Windows .mcpb bundle.
+      # Smoke-test that exact executable here instead: initialize +
+      # tools/list over stdio, with serverInfo and tool names checked
+      # by the script. (Same step as in release.yml's build-aot job,
+      # where it runs again on the release build.)
+      - name: Smoke test MCP executable (Windows)
+        if: matrix.rid == 'win-x64'
+        shell: bash
+        run: |
+          set -euo pipefail
+          stage="$(mktemp -d)"
+          python - "$stage" <<'PY'
+          import glob, sys, zipfile
+          packages = glob.glob("artifacts/dotnet-whitespace-mcp.win-x64.*.nupkg")
+          assert len(packages) == 1, packages
+          with zipfile.ZipFile(packages[0]) as archive:
+              data = archive.read("tools/any/win-x64/dotnet-whitespace-mcp.exe")
+          with open(sys.argv[1] + "/dotnet-whitespace-mcp.exe", "wb") as f:
+              f.write(data)
+          PY
+          version=$(python -c "import json; print(json.load(open('Interpreter.Mcp/.mcp/server.json', encoding='utf-8'))['version'])")
+          python .github/scripts/mcpb.py probe --expect-version "$version" "$stage/dotnet-whitespace-mcp.exe"
+
+
+      # Dry-run the release bundle packaging so script / mcpb.cli
+      # breakage is caught on PRs, not at tag time. Only the linux-x64
+      # executable is real here; the other RIDs reuse it as a stand-in
+      # file (pack validates and zips them without executing), which
+      # still exercises manifest generation, validate, pack, the
+      # executable-bit fix, the linux bundle smoke test, and the
+      # Registry server.json injection.
+      - name: Dry-run MCP bundle packaging (Linux)
+        if: matrix.rid == 'linux-x64'
+        env:
+          DOTNET_ROLL_FORWARD: LatestMajor
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(python3 -c "import json; print(json.load(open('Interpreter.Mcp/.mcp/server.json', encoding='utf-8'))['version'])")
+          tag="v${version}"
+          base="${RUNNER_TEMP}/mcpb-dryrun"
+          mkdir -p "$base/executables" "$base/mcpb"
+          python3 - "$tag" "$base" <<'PY'
+          import glob, shutil, sys, zipfile
+          tag, base = sys.argv[1], sys.argv[2]
+          packages = glob.glob("artifacts/dotnet-whitespace-mcp.linux-x64.*.nupkg")
+          assert len(packages) == 1, packages
+          with zipfile.ZipFile(packages[0]) as archive:
+              data = archive.read("tools/any/linux-x64/dotnet-whitespace-mcp")
+          host = f"{base}/executables/dotnet-whitespace-mcp-{tag}-linux-x64"
+          with open(host, "wb") as f:
+              f.write(data)
+          for rid, suffix in [("win-x64", ".exe"), ("osx-x64", ""), ("osx-arm64", "")]:
+              shutil.copyfile(
+                  host, f"{base}/executables/dotnet-whitespace-mcp-{tag}-{rid}{suffix}"
+              )
+          PY
+          python3 .github/scripts/mcpb.py install-mcpb \
+            --dest "${RUNNER_TEMP}/mcpb-tools"
+          python3 .github/scripts/mcpb.py pack \
+            --tag "$tag" \
+            --executables "$base/executables" \
+            --output "$base/mcpb" \
+            --mcpb "${RUNNER_TEMP}/mcpb-tools/mcpb"
+          args=()
+          for rid in win-x64 linux-x64 osx-x64 osx-arm64; do
+            file="$base/mcpb/dotnet-whitespace-mcp-${tag}-${rid}.mcpb"
+            test -s "$file"
+            url="https://github.com/${GITHUB_REPOSITORY}/releases/download/${tag}/dotnet-whitespace-mcp-${tag}-${rid}.mcpb"
+            args+=(--asset "${rid}=${url}=${file}")
+          done
+          python3 .github/scripts/mcpb.py registry-server-json \
+            --server-json Interpreter.Mcp/.mcp/server.json \
+            --output "$base/server.json" \
+            --version "$version" \
+            "${args[@]}"
 
       - name: Upload Artifact (CI)
         uses: actions/upload-artifact@v7

@@ -74,6 +74,29 @@ jobs:
           dotnet pack Interpreter/Esolang.Whitespace.Interpreter.csproj -r ${{ matrix.rid }} -c Release -o artifacts/ -p:ContinuousIntegrationBuild=true
           dotnet pack Interpreter.Mcp/Esolang.Whitespace.Interpreter.Mcp.csproj -r ${{ matrix.rid }} -c Release -o artifacts/ -p:ContinuousIntegrationBuild=true
 
+      # The publish job runs on Linux, so it cannot execute the win-x64
+      # binary that goes into the Windows .mcpb bundle. Smoke-test that
+      # exact executable here instead: initialize + tools/list over
+      # stdio, with serverInfo and tool names checked by the script.
+      - name: Smoke test MCP executable (Windows)
+        if: matrix.rid == 'win-x64'
+        env:
+          RELEASE_TAG: ${{ github.event.inputs.tag || github.ref_name }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          stage="$(mktemp -d)"
+          python - "$stage" <<'PY'
+          import glob, sys, zipfile
+          packages = glob.glob("artifacts/dotnet-whitespace-mcp.win-x64.*.nupkg")
+          assert len(packages) == 1, packages
+          with zipfile.ZipFile(packages[0]) as archive:
+              data = archive.read("tools/any/win-x64/dotnet-whitespace-mcp.exe")
+          with open(sys.argv[1] + "/dotnet-whitespace-mcp.exe", "wb") as f:
+              f.write(data)
+          PY
+          python .github/scripts/mcpb.py probe --expect-version "${RELEASE_TAG#v}" "$stage/dotnet-whitespace-mcp.exe"
+
       - name: Attest Build Provenance
         uses: actions/attest-build-provenance@v4
         with:
@@ -139,7 +162,7 @@ jobs:
           tag="$RELEASE_TAG"
           case "$tag" in
             v*) ;;
-            *) echo "::error::Release tag must look like v<version>, got: $tag" >&2; exit 1 ;;
+            *) echo "::error::Release tag must look like v<version>, got: $tag"; exit 1 ;;
           esac
           version="${tag#v}"
           mkdir -p artifacts/executables
@@ -148,11 +171,11 @@ jobs:
               case "$rid" in
                 win-*) exe="${tool}.exe" ;;
                 linux-*|osx-*) exe="$tool" ;;
-                *) echo "::error::Unsupported RID: $rid" >&2; exit 1 ;;
+                *) echo "::error::Unsupported RID: $rid"; exit 1 ;;
               esac
               nupkg="artifacts/aot/${tool}.${rid}.${version}.nupkg"
               if [ ! -f "$nupkg" ]; then
-                echo "::error::Expected RID tool package not found: $nupkg (tag $tag does not match the package version?)" >&2
+                echo "::error::Expected RID tool package not found: $nupkg (tag $tag does not match the package version?)"
                 exit 1
               fi
               stage="$(mktemp -d)"
@@ -167,6 +190,34 @@ jobs:
             done
           done
           ls -l artifacts/executables
+
+      # MCP bundles (.mcpb), one per RID, wrapping the same standalone
+      # MCP executable as the release assets above, for MCP clients
+      # that install servers from bundles. Static initialize/tools/list
+      # responses are captured from the linux-x64 executable (tool
+      # definitions are platform-independent) and embedded in every
+      # bundle; the linux-x64 bundle is unpacked and smoke-tested
+      # against them. Packaging runs before anything is published so a
+      # failure here stops the release before NuGet staging starts.
+      # mcpb.cli is pinned in .github/scripts/mcpb.py and its package
+      # hash verified before install, like mcp-publisher in
+      # publish-mcp.yml: it runs in a job holding release credentials.
+      - name: Package MCP bundles (.mcpb)
+        env:
+          # mcpb.cli targets net8.0; this job installs .NET 10/11 only.
+          DOTNET_ROLL_FORWARD: LatestMajor
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts/mcpb
+          python3 .github/scripts/mcpb.py install-mcpb \
+            --dest "${RUNNER_TEMP}/mcpb-tools"
+          python3 .github/scripts/mcpb.py pack \
+            --tag "$RELEASE_TAG" \
+            --executables artifacts/executables \
+            --output artifacts/mcpb \
+            --mcpb "${RUNNER_TEMP}/mcpb-tools/mcpb"
+          ls -l artifacts/mcpb
 
       - name: Restore
         run: dotnet restore
@@ -207,6 +258,7 @@ jobs:
             artifacts/nuget/*.nupkg
             artifacts/nuget/*.snupkg
             artifacts/executables/*
+            artifacts/mcpb/*.mcpb
 
       - name: NuGet login
         id: nuget-login
@@ -294,9 +346,19 @@ jobs:
           done
 
           exe_assets=(artifacts/executables/*)
+          mcpb_assets=(artifacts/mcpb/*.mcpb)
 
-          # Order: standalone executables → native RID/pointer packages → library packages → any/portable package
-          upload_files=("${exe_assets[@]}" "${aot_others[@]}" "${lib_assets[@]}" "${aot_any[@]}")
+          if [ "${#exe_assets[@]}" -ne 8 ]; then
+            echo "::error::Expected 8 standalone executable assets, found ${#exe_assets[@]}"
+            exit 1
+          fi
+          if [ "${#mcpb_assets[@]}" -ne 4 ]; then
+            echo "::error::Expected 4 .mcpb bundle assets, found ${#mcpb_assets[@]}"
+            exit 1
+          fi
+
+          # Order: standalone executables → MCP bundles → native RID/pointer packages → library packages → any/portable package
+          upload_files=("${exe_assets[@]}" "${mcpb_assets[@]}" "${aot_others[@]}" "${lib_assets[@]}" "${aot_any[@]}")
 
           prerelease_flag=""
           if [[ "$tag" == *-* ]]; then
