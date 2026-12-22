@@ -100,9 +100,16 @@ jobs:
           sudo apt-get install -y clang zlib1g-dev
 
       - name: Pack
+        shell: bash
         run: |
+          set -euo pipefail
           dotnet pack ${{ env.PROJECT_PATH }} -r ${{ matrix.rid }} -c Release -o artifacts/
           dotnet pack Interpreter.Mcp/Esolang.Whitespace.Interpreter.Mcp.csproj -r ${{ matrix.rid }} -c Release -o artifacts/
+          # Every RID/any tool pack must keep producing a symbol
+          # package; a silent IncludeSymbols regression would
+          # otherwise only surface after release.
+          ls artifacts/dotnet-whitespace.${{ matrix.rid }}.*.snupkg
+          ls artifacts/dotnet-whitespace-mcp.${{ matrix.rid }}.*.snupkg
 
       # The release publish job runs on Linux, so it cannot execute the
       # win-x64 binary that goes into the Windows .mcpb bundle.
@@ -128,6 +135,69 @@ jobs:
           version=$(python -c "import json; print(json.load(open('Interpreter.Mcp/.mcp/server.json', encoding='utf-8'))['version'])")
           python .github/scripts/mcpb.py probe --expect-version "$version" "$stage/dotnet-whitespace-mcp.exe"
 
+
+      # Same smoke test for the macOS executables: they are packed on
+      # macOS runners, so probe the exact binary that ships in the
+      # .mcpb bundle / RID package instead of only packing it.
+      # osx-x64 runs under Rosetta 2 on the arm64 runner image.
+      - name: Smoke test MCP executable (macOS)
+        if: matrix.rid == 'osx-x64' || matrix.rid == 'osx-arm64'
+        shell: bash
+        run: |
+          set -euo pipefail
+          stage="$(mktemp -d)"
+          python3 - "$stage" "${{ matrix.rid }}" <<'PY'
+          import glob, os, sys, zipfile
+          stage, rid = sys.argv[1], sys.argv[2]
+          packages = glob.glob(f"artifacts/dotnet-whitespace-mcp.{rid}.*.nupkg")
+          assert len(packages) == 1, packages
+          with zipfile.ZipFile(packages[0]) as archive:
+              data = archive.read(f"tools/any/{rid}/dotnet-whitespace-mcp")
+          path = os.path.join(stage, "dotnet-whitespace-mcp")
+          with open(path, "wb") as f:
+              f.write(data)
+          os.chmod(path, 0o755)
+          PY
+          version=$(python3 -c "import json; print(json.load(open('Interpreter.Mcp/.mcp/server.json', encoding='utf-8'))['version'])")
+          python3 .github/scripts/mcpb.py probe --expect-version "$version" "$stage/dotnet-whitespace-mcp"
+
+      # The portable 'any' package is the fallback for platforms
+      # without a RID build; probe it too. It ships as a managed
+      # dll, so extract the whole tools directory (runtimeconfig and
+      # dependencies travel with it) and probe through a wrapper
+      # that runs it with the shared framework.
+      - name: Smoke test MCP executable (any)
+        if: matrix.rid == 'any'
+        shell: bash
+        run: |
+          set -euo pipefail
+          stage="$(mktemp -d)"
+          python3 - "$stage" <<'PY'
+          import glob, os, sys, zipfile
+          stage = sys.argv[1]
+          packages = glob.glob("artifacts/dotnet-whitespace-mcp.any.*.nupkg")
+          assert len(packages) == 1, packages
+          with zipfile.ZipFile(packages[0]) as archive:
+              # tools/<tfm>/any/dotnet-whitespace-mcp.dll; derive the
+              # directory instead of hard-coding the TFM.
+              entries = [
+                  name for name in archive.namelist()
+                  if name.endswith("/any/dotnet-whitespace-mcp.dll")]
+              assert len(entries) == 1, entries
+              prefix = entries[0].rsplit("/", 1)[0] + "/"
+              for name in archive.namelist():
+                  if name.startswith(prefix) and not name.endswith("/"):
+                      # Preserve any subdirectory structure below the
+                      # tools directory instead of flattening names.
+                      target = os.path.join(stage, name[len(prefix):])
+                      os.makedirs(os.path.dirname(target), exist_ok=True)
+                      with open(target, "wb") as f:
+                          f.write(archive.read(name))
+          PY
+          printf '#!/bin/sh\nexec dotnet "%s/dotnet-whitespace-mcp.dll" "$@"\n' "$stage" > "$stage/probe-any"
+          chmod +x "$stage/probe-any"
+          version=$(python3 -c "import json; print(json.load(open('Interpreter.Mcp/.mcp/server.json', encoding='utf-8'))['version'])")
+          python3 .github/scripts/mcpb.py probe --expect-version "$version" "$stage/probe-any"
 
       # Dry-run the release bundle packaging so script / mcpb.cli
       # breakage is caught on PRs, not at tag time. Only the linux-x64

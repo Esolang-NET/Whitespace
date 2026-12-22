@@ -12,6 +12,11 @@
     <StripSymbols>false</StripSymbols>
   </PropertyGroup>
   <ItemGroup><InternalsVisibleTo Include="Esolang.Whitespace.Parser.Tests" /></ItemGroup>
+  <!-- ReadOnlySpan<char> is in-box on netstandard2.1 and later;
+       netstandard2.0 gets it from System.Memory. -->
+  <ItemGroup Condition="'$(TargetFramework)' == 'netstandard2.0'">
+    <PackageReference Include="System.Memory" />
+  </ItemGroup>
   <ItemGroup>
     <None Include="README.md" Pack="true" PackagePath="\" />
     <None Include="../CHANGELOG.md" Pack="true" PackagePath="\" />

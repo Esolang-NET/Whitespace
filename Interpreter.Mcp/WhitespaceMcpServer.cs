@@ -110,7 +110,10 @@ public static class WhitespaceMcpTools
     // one is a runtime_error at the offending instruction; the CLI
     // runs without these limits, and a token issued here still
     // resumes there (and vice versa, subject to these limits).
-    static readonly WhitespaceProcessorOptions ResourceLimits = new()
+    // Internal so tests can assert every cap is wired into the
+    // options object the integer-size limit test proves reaches the
+    // engine, without running a loop up to a 1,000,000 cap.
+    internal static readonly WhitespaceProcessorOptions ResourceLimits = new()
     {
         MaxStackDepth = MaxStackDepth,
         MaxHeapEntries = MaxHeapEntries,

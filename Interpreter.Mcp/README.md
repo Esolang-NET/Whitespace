@@ -126,3 +126,7 @@ for the outcome — outcomes including `invalid_request` do not set the MCP
 Execution additionally enforces resource limits of 1,000,000 stack values,
 heap entries, and call-stack depth, and 65,536-byte integers; exceeding one
 is a `runtime_error` at the offending instruction.
+
+## See also
+
+- [Esolang.Whitespace](https://github.com/Esolang-NET/Whitespace) — parser, processor, source generator, and the `dotnet-whitespace` CLI.

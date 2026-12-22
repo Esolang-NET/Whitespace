@@ -214,10 +214,14 @@ public sealed class CliCoverageTests
     [NotInParallel]
     public async Task RootBounded_TimeoutExit124()
     {
+        // Not a race: the loop never terminates and the step budget
+        // is unreachable within the timeout window, so timeout is
+        // the only exit; 50 ms bounds the wait and leaves source
+        // resolution ample time to finish first.
         var timeout = await Ws.RunCliAsync(
         [
             "--syntax", "stl", "--source", Ws.Loop,
-            "--max-steps", "100000000", "--timeout-ms", "50",
+            "--max-steps", "10000000000", "--timeout-ms", "50",
         ]);
         await Assert.That(timeout.ExitCode).IsEqualTo(124);
         await Assert.That(timeout.Error).Contains("status: timeout");
@@ -503,10 +507,11 @@ public sealed class StepCliCoverageTests
     [NotInParallel]
     public async Task Step_TimeoutAndRuntimeError()
     {
+        // Same determinism argument as RootBounded_TimeoutExit124.
         var timeout = await Ws.RunCliJsonAsync(
         [
             "step", "--syntax", "stl", "--source", Ws.Loop,
-            "--steps", "100000000", "--timeout-ms", "50", "--json",
+            "--steps", "10000000000", "--timeout-ms", "50", "--json",
         ]);
         await Assert.That(timeout.ExitCode).IsEqualTo(124);
         await Assert.That(timeout.Root.GetProperty("status").GetString())
@@ -849,6 +854,8 @@ public sealed class ConvertAndConsoleCoverageTests
     [NotInParallel]
     public async Task Cancellation_Exits130()
     {
+        // The loop never terminates and the step budget is
+        // unreachable, so the 50 ms cancellation is the only exit.
         // Console loop cancelled mid-run.
         using (var cts = new CancellationTokenSource())
         {
@@ -866,7 +873,7 @@ public sealed class ConvertAndConsoleCoverageTests
             var bounded = await Ws.RunCliAsync(
             [
                 "--syntax", "stl", "--source", Ws.Loop,
-                "--max-steps", "100000000", "--json",
+                "--max-steps", "10000000000", "--json",
             ], cancellationToken: cts.Token);
             await Assert.That(bounded.ExitCode).IsEqualTo(130);
         }
@@ -878,7 +885,7 @@ public sealed class ConvertAndConsoleCoverageTests
             var step = await Ws.RunCliAsync(
             [
                 "step", "--syntax", "stl", "--source", Ws.Loop,
-                "--steps", "100000000", "--json",
+                "--steps", "10000000000", "--json",
             ], cancellationToken: cts.Token);
             await Assert.That(step.ExitCode).IsEqualTo(130);
         }

@@ -190,12 +190,113 @@ public sealed class WhitespaceParserTests
     }
 
     [Test]
+    public async Task SpanOverloads_ParseTryParseConvert()
+    {
+        // A slice of a larger buffer: positions are relative to the
+        // slice, and comments around the program are ignored. Span
+        // locals cannot cross an await, so every span call is made
+        // before the first assertion.
+        var buffer = "xxSSSTLLLLyy".ToCharArray();
+        ReadOnlySpan<char> slice = buffer.AsSpan(2, 8);
+        var program = WhitespaceParser.Parse(slice, WhitespaceAlphabet.Stl);
+        // char[] and Span<char> convert implicitly; a string variable
+        // still binds to the string overload.
+        var fromArray = WhitespaceParser.Parse(
+            "SSSTL".ToCharArray(), WhitespaceAlphabet.Stl);
+        Span<char> writable = "SSSTL".ToCharArray();
+        var fromWritable = WhitespaceParser.Parse(
+            writable, WhitespaceAlphabet.Stl);
+        var tryOk = WhitespaceParser.TryParse(
+            slice, out var parsed, out var error, WhitespaceAlphabet.Stl);
+        var tryBad = WhitespaceParser.TryParse(
+            "STT".AsSpan(), out var bad, out var badError,
+            WhitespaceAlphabet.Stl);
+        var converted = WhitespaceParser.Convert(
+            slice, WhitespaceAlphabet.Stl, WhitespaceAlphabet.Raw);
+        var empty = WhitespaceParser.Parse(default(ReadOnlySpan<char>));
+
+        await Assert.That(program.CanonicalSource).IsEqualTo("SSSTLLLL");
+        await Assert.That(program.Instructions[0].Position.Offset).IsEqualTo(0);
+        await Assert.That(fromArray.Instructions).Count().IsEqualTo(1);
+        await Assert.That(fromWritable.Instructions).Count().IsEqualTo(1);
+        await Assert.That(tryOk).IsTrue();
+        await Assert.That(parsed).IsNotNull();
+        await Assert.That(error).IsNull();
+        await Assert.That(tryBad).IsFalse();
+        await Assert.That(bad).IsNull();
+        await Assert.That(badError).IsNotNull();
+        await Assert.That(converted).IsEqualTo("   \t\n\n\n\n");
+        Assert.Throws<ArgumentNullException>(() =>
+            WhitespaceParser.Convert(
+                buffer.AsSpan(2, 8), null!, WhitespaceAlphabet.Raw));
+        Assert.Throws<ArgumentNullException>(() =>
+            WhitespaceParser.Convert(
+                buffer.AsSpan(2, 8), WhitespaceAlphabet.Raw, null!));
+
+        // Empty span is an empty program, like the empty string.
+        await Assert.That(empty.Instructions).IsEmpty();
+
+        // Comments inside the slice are ignored, and positions
+        // (including line/column) are relative to the slice start,
+        // not to the backing buffer.
+        var padded = "zzzzcomment\nSSSTLLLL".ToCharArray();
+        var fromPadded = WhitespaceParser.Parse(
+            padded.AsSpan(4), WhitespaceAlphabet.Stl);
+        await Assert.That(fromPadded.CanonicalSource).IsEqualTo("SSSTLLLL");
+        await Assert.That(fromPadded.Instructions[0].Position.Offset)
+            .IsEqualTo(8);
+        await Assert.That(fromPadded.Instructions[0].Position.Line)
+            .IsEqualTo(2);
+        await Assert.That(fromPadded.Instructions[0].Position.Column)
+            .IsEqualTo(1);
+
+        // A parse error inside a slice reports slice-relative
+        // positions in both forms.
+        var badSliceOk = WhitespaceParser.TryParse(
+            "zzSTT".AsSpan(2), out var badSlice, out var badSliceError,
+            WhitespaceAlphabet.Stl);
+        await Assert.That(badSliceOk).IsFalse();
+        await Assert.That(badSlice).IsNull();
+        await Assert.That(badSliceError!.Position.Offset).IsEqualTo(0);
+        var thrown = Assert.Throws<WhitespaceParseException>(() =>
+            WhitespaceParser.Parse(
+                "zzSTT".AsSpan(2), WhitespaceAlphabet.Stl));
+        await Assert.That(thrown.Position.Offset).IsEqualTo(0);
+
+        // A multi-character custom token straddling the slice end
+        // does not match, even though the backing buffer continues:
+        // the slice is the whole source.
+        var bracketed = WhitespaceAlphabet.Create("[S]", "[T]", "[L]");
+        var straddled = WhitespaceParser.Convert(
+            "[S][S][T".AsSpan(), bracketed, WhitespaceAlphabet.Stl);
+        await Assert.That(straddled).IsEqualTo("SS");
+        var whole = WhitespaceParser.Convert(
+            "[S][S][T]".AsSpan(), bracketed, WhitespaceAlphabet.Stl);
+        await Assert.That(whole).IsEqualTo("SST");
+
+        // Empty span in the other two forms.
+        var emptyTryOk = WhitespaceParser.TryParse(
+            default(ReadOnlySpan<char>), out var emptyProgram,
+            out var emptyError);
+        await Assert.That(emptyTryOk).IsTrue();
+        await Assert.That(emptyProgram!.Instructions).IsEmpty();
+        await Assert.That(emptyError).IsNull();
+        var emptyConverted = WhitespaceParser.Convert(
+            default(ReadOnlySpan<char>),
+            WhitespaceAlphabet.Stl, WhitespaceAlphabet.Raw);
+        await Assert.That(emptyConverted).IsEqualTo(string.Empty);
+    }
+
+    [Test]
     public void Parse_NullArguments_Throw()
     {
-        Assert.Throws<ArgumentNullException>(() => WhitespaceParser.Parse(null!));
+        // The (string) casts are load-bearing: a bare null literal is
+        // ambiguous between the string and ReadOnlySpan<char>
+        // overloads and no longer compiles.
+        Assert.Throws<ArgumentNullException>(() => WhitespaceParser.Parse((string)null!));
         Assert.Throws<ArgumentNullException>(() => WhitespaceParser.Format(null!));
         Assert.Throws<ArgumentNullException>(() =>
-            WhitespaceParser.Convert(null!, WhitespaceAlphabet.Raw, WhitespaceAlphabet.Stl));
+            WhitespaceParser.Convert((string)null!, WhitespaceAlphabet.Raw, WhitespaceAlphabet.Stl));
         Assert.Throws<ArgumentNullException>(() =>
             WhitespaceParser.Convert("S", null!, WhitespaceAlphabet.Stl));
         Assert.Throws<ArgumentNullException>(() =>
@@ -449,7 +550,7 @@ public sealed class WhitespaceParserTests
     [Test]
     public void TryParse_NullSource_ThrowsInsteadOfReturningFalse()
         => Assert.Throws<ArgumentNullException>(() =>
-            WhitespaceParser.TryParse(null!, out _, out _));
+            WhitespaceParser.TryParse((string)null!, out _, out _));
 
     [Test]
     public async Task EqualityOperators_NullAndFieldDifferences()

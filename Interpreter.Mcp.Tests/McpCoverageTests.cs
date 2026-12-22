@@ -203,6 +203,10 @@ public sealed class McpCoverageTests
         await Assert.That(emoji.Status).IsEqualTo("output_limit");
         await Assert.That(emoji.OutputText).IsEqualTo("A");
 
+        // Not a race: the loop never terminates and the capped step
+        // budget (10^8) is unreachable within 50 ms, so the timeout
+        // is the only exit; 50 ms also leaves source resolution
+        // ample time to finish first.
         var timeout = await WhitespaceMcpTools.RunAsync(
             Ws.Loop, format: "stl",
             maxSteps: WhitespaceMcpTools.MaxStepsCap, timeoutMs: 50);
@@ -229,6 +233,7 @@ public sealed class McpCoverageTests
         await Assert.That(resumed.Status).IsEqualTo("completed");
         await Assert.That(resumed.OutputText).IsEqualTo("B");
 
+        // Same determinism argument as the run-form timeout above.
         var timeout = await WhitespaceMcpTools.StepAsync(
             Ws.Loop, format: "stl",
             steps: WhitespaceMcpTools.MaxStepsCap, timeoutMs: 50);
@@ -310,21 +315,39 @@ public sealed class McpCoverageTests
     }
 
     [Test]
-    public async Task ResourceLimits_StackAndCallStack()
+    public async Task ResourceLimits_ServerSideCaps()
     {
-        // mark S; push 1; jump S -- the stack grows without bound
-        // until the server-side depth limit stops it.
-        var stackLoop = Ws.Mark("S") + Ws.Push(1) + Ws.Jump("S");
-        var stack = await WhitespaceMcpTools.RunAsync(
-            stackLoop, format: "stl", timeoutMs: 30000);
-        await Assert.That(stack.Status).IsEqualTo("runtime_error");
-        await Assert.That(stack.Error).Contains("Stack depth limit");
+        // The depth/entry caps are asserted as constants, and the
+        // limit mechanics with small caps in Processor.Tests.
+        // Running a stack/call-stack loop up to the real 1,000,000
+        // cap here raced the 30 s timeout cap under load (observed
+        // locally: timeout instead of runtime_error), so the wiring
+        // is proven through the integer-size limit instead, which a
+        // squaring loop reaches in about twenty iterations:
+        // push 2; S: duplicate; multiply; jump S.
+        var maxStackDepth = WhitespaceMcpTools.MaxStackDepth;
+        var maxHeapEntries = WhitespaceMcpTools.MaxHeapEntries;
+        var maxCallStackDepth = WhitespaceMcpTools.MaxCallStackDepth;
+        var maxIntegerBytes = WhitespaceMcpTools.MaxIntegerBytes;
+        await Assert.That(maxStackDepth).IsEqualTo(1_000_000);
+        await Assert.That(maxHeapEntries).IsEqualTo(1_000_000);
+        await Assert.That(maxCallStackDepth).IsEqualTo(1_000_000);
+        await Assert.That(maxIntegerBytes).IsEqualTo(65_536);
+        // Every cap is wired into the options object passed to the
+        // engine (the squaring run below proves that object reaches
+        // execution, via the integer-size cap).
+        var limits = WhitespaceMcpTools.ResourceLimits;
+        await Assert.That(limits.MaxStackDepth).IsEqualTo(maxStackDepth);
+        await Assert.That(limits.MaxHeapEntries).IsEqualTo(maxHeapEntries);
+        await Assert.That(limits.MaxCallStackDepth)
+            .IsEqualTo(maxCallStackDepth);
+        await Assert.That(limits.MaxIntegerBytes).IsEqualTo(maxIntegerBytes);
 
-        // mark S; call S -- unbounded recursion.
-        var callLoop = Ws.Mark("S") + Ws.Call("S") + Ws.End;
-        var call = await WhitespaceMcpTools.RunAsync(
-            callLoop, format: "stl", timeoutMs: 30000);
-        await Assert.That(call.Status).IsEqualTo("runtime_error");
-        await Assert.That(call.Error).Contains("Call stack depth limit");
+        var squaring = Ws.Push(2) + Ws.Mark("S") + Ws.Duplicate
+            + Ws.Multiply + Ws.Jump("S");
+        var result = await WhitespaceMcpTools.RunAsync(
+            squaring, format: "stl");
+        await Assert.That(result.Status).IsEqualTo("runtime_error");
+        await Assert.That(result.Error).Contains("Integer size limit");
     }
 }

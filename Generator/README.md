@@ -51,6 +51,10 @@ Add the file as a `WhitespaceProgram` item and name it with
 public static partial string HelloWorld();
 ```
 
+`SourcePath` is matched against the item's logical path: the
+`WhitespaceLogicalPath` metadata when set, otherwise the standard
+`Link` metadata, otherwise the project-relative path.
+
 ## Alphabets
 
 The three tokens standing for Space/Tab/Linefeed are configurable per

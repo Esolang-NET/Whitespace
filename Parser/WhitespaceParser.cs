@@ -30,6 +30,16 @@ public static class WhitespaceParser
     public static WhitespaceProgram Parse(string source, WhitespaceAlphabet? alphabet = null)
     {
         if (source is null) throw new ArgumentNullException(nameof(source));
+        return Parse(source.AsSpan(), alphabet);
+    }
+
+    /// <summary>Parses Whitespace source.</summary>
+    /// <param name="source">Source text.</param>
+    /// <param name="alphabet">Alphabet; defaults to raw space/tab/linefeed.</param>
+    /// <returns>The parsed program with resolved labels.</returns>
+    /// <exception cref="WhitespaceParseException">The source is not a valid program.</exception>
+    public static WhitespaceProgram Parse(ReadOnlySpan<char> source, WhitespaceAlphabet? alphabet = null)
+    {
         var tokens = Tokenize(source, alphabet ?? WhitespaceAlphabet.Raw);
         var cursor = new Cursor(tokens, source.Length);
         var instructions = new List<WhitespaceInstruction>();
@@ -57,6 +67,22 @@ public static class WhitespaceParser
     /// <returns>Whether parsing succeeded.</returns>
     public static bool TryParse(
         string source,
+        out WhitespaceProgram? program,
+        out WhitespaceParseException? error,
+        WhitespaceAlphabet? alphabet = null)
+    {
+        if (source is null) throw new ArgumentNullException(nameof(source));
+        return TryParse(source.AsSpan(), out program, out error, alphabet);
+    }
+
+    /// <summary>Tries to parse Whitespace source.</summary>
+    /// <param name="source">Source text.</param>
+    /// <param name="program">Parsed program on success.</param>
+    /// <param name="error">Parse error on failure.</param>
+    /// <param name="alphabet">Alphabet; defaults to raw space/tab/linefeed.</param>
+    /// <returns>Whether parsing succeeded.</returns>
+    public static bool TryParse(
+        ReadOnlySpan<char> source,
         out WhitespaceProgram? program,
         out WhitespaceParseException? error,
         WhitespaceAlphabet? alphabet = null)
@@ -103,6 +129,20 @@ public static class WhitespaceParser
     public static string Convert(string source, WhitespaceAlphabet from, WhitespaceAlphabet to)
     {
         if (source is null) throw new ArgumentNullException(nameof(source));
+        return Convert(source.AsSpan(), from, to);
+    }
+
+    /// <summary>
+    /// Converts source between alphabets at the token level. Comments
+    /// are dropped; the program is not required to be valid.
+    /// </summary>
+    /// <param name="source">Source text.</param>
+    /// <param name="from">Source alphabet.</param>
+    /// <param name="to">Destination alphabet.</param>
+    /// <returns>Converted source.</returns>
+    /// <exception cref="ArgumentNullException">An alphabet is null.</exception>
+    public static string Convert(ReadOnlySpan<char> source, WhitespaceAlphabet from, WhitespaceAlphabet to)
+    {
         if (from is null) throw new ArgumentNullException(nameof(from));
         if (to is null) throw new ArgumentNullException(nameof(to));
         var builder = new StringBuilder();
@@ -111,7 +151,7 @@ public static class WhitespaceParser
         return builder.ToString();
     }
 
-    internal static List<TokenAt> Tokenize(string source, WhitespaceAlphabet alphabet)
+    internal static List<TokenAt> Tokenize(ReadOnlySpan<char> source, WhitespaceAlphabet alphabet)
     {
         var candidates = new[]
         {
@@ -131,7 +171,7 @@ public static class WhitespaceParser
             foreach (var (token, text) in candidates)
             {
                 if (i + text.Length > source.Length) continue;
-                if (string.CompareOrdinal(source, i, text, 0, text.Length) != 0) continue;
+                if (!source.Slice(i, text.Length).SequenceEqual(text.AsSpan())) continue;
                 result.Add(new TokenAt(token, new WhitespaceSourcePosition(result.Count, i, line, column)));
                 for (var j = 0; j < text.Length; j++)
                     Advance(source[i + j], ref line, ref column);

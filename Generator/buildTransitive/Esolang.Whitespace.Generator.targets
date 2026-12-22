@@ -7,6 +7,20 @@
     <CompilerVisibleItemMetadata Include="AdditionalFiles" MetadataName="WhitespaceLogicalPath" />
   </ItemGroup>
 
+  <!-- Let IDE fast up-to-date checks notice .ws edits even though
+       the AdditionalFiles items are only created inside a target.
+       Registered from a target so the import order of these targets
+       relative to the WhitespaceProgram items does not matter, and
+       without a Set so the inputs compare against the project's
+       main build output, which the generated code feeds into. -->
+  <Target Name="_AddWhitespaceUpToDateCheckInputs"
+          BeforeTargets="CollectUpToDateCheckInputDesignTime"
+          Condition="'@(WhitespaceProgram)' != ''">
+    <ItemGroup>
+      <UpToDateCheckInput Include="@(WhitespaceProgram)" />
+    </ItemGroup>
+  </Target>
+
   <!-- Item preparation runs on every build (no Inputs/Outputs) so the
        AdditionalFiles items and their WhitespaceLogicalPath metadata
        are always present for editorconfig generation and compilation,
@@ -21,8 +35,9 @@
              intermediate directory, and record it as the default
              logical path the generator matches SourcePath against. -->
         <WhitespaceRelativeDir>%(RelativeDir)</WhitespaceRelativeDir>
-        <WhitespaceLogicalPath Condition="'%(WhitespaceProgram.WhitespaceLogicalPath)' == ''">%(RelativeDir)%(Filename)%(Extension)</WhitespaceLogicalPath>
         <WhitespaceLogicalPath Condition="'%(WhitespaceProgram.WhitespaceLogicalPath)' != ''">%(WhitespaceProgram.WhitespaceLogicalPath)</WhitespaceLogicalPath>
+        <WhitespaceLogicalPath Condition="'%(WhitespaceProgram.WhitespaceLogicalPath)' == '' and '%(WhitespaceProgram.Link)' != ''">%(WhitespaceProgram.Link)</WhitespaceLogicalPath>
+        <WhitespaceLogicalPath Condition="'%(WhitespaceProgram.WhitespaceLogicalPath)' == '' and '%(WhitespaceProgram.Link)' == ''">%(RelativeDir)%(Filename)%(Extension)</WhitespaceLogicalPath>
       </_WhitespaceGeneratedFile>
       <!-- Neutralize '..' segments and drive-letter colons in the
            relative directory only, so a source above the project
@@ -38,6 +53,8 @@
       </_WhitespaceGeneratedFile>
       <!-- The transform carries the WhitespaceLogicalPath metadata over. -->
       <AdditionalFiles Include="@(_WhitespaceGeneratedFile->'%(GeneratedPath)')" />
+      <!-- Register the intermediate copies so Clean removes them. -->
+      <FileWrites Include="@(_WhitespaceGeneratedFile->'%(GeneratedPath)')" />
     </ItemGroup>
   </Target>
 
@@ -48,11 +65,15 @@
           Inputs="@(_WhitespaceGeneratedFile)"
           Outputs="@(_WhitespaceGeneratedFile->'%(GeneratedPath)')">
 
-    <MakeDir Directories="$(IntermediateOutputPath)WhitespaceGenerated" />
+    <!-- Create each destination directory explicitly (including the
+         relative subdirectory for nested sources) instead of relying
+         on the Copy task to create them as a side effect. -->
+    <MakeDir Directories="$([System.IO.Path]::GetDirectoryName('%(_WhitespaceGeneratedFile.GeneratedPath)'))" />
 
     <!-- Copy .ws source as AdditionalText verbatim (text only, no encoding) -->
     <Copy SourceFiles="%(_WhitespaceGeneratedFile.FullPath)"
-          DestinationFiles="%(_WhitespaceGeneratedFile.GeneratedPath)" />
+          DestinationFiles="%(_WhitespaceGeneratedFile.GeneratedPath)"
+          OverwriteReadOnlyFiles="true" />
   </Target>
 
   <ItemGroup Condition="'$(MSBuildThisPackageRoot)' != ''">
