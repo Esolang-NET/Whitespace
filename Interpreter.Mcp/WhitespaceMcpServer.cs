@@ -335,6 +335,69 @@ public static class WhitespaceMcpTools
             CancellationToken.None).ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// Decodes a state token into its read-only compact JSON form
+    /// without executing anything.
+    /// </summary>
+    /// <param name="state">State token to decode.</param>
+    /// <param name="source">Optional source to verify against the token, in the alphabet selected by <paramref name="format"/>/<paramref name="alphabet"/>; verified by canonical S/T/L form and never echoed.</param>
+    /// <param name="format">"raw" (default), "stl", "symbols", or "custom" (with <paramref name="alphabet"/>). Only describes <paramref name="source"/>; the token itself needs no format because its embedded source is always canonical S/T/L.</param>
+    /// <param name="alphabet">Custom alphabet object with space/tab/linefeed token strings; pass with <paramref name="format"/> omitted or "custom".</param>
+    /// <param name="cancellationToken">Cancellation token supplied by the MCP host.</param>
+    /// <returns>The structured state result.</returns>
+    [McpServerTool(
+        Name = "whitespace_state",
+        Title = "Inspect Whitespace State Token",
+        ReadOnly = true,
+        Destructive = false,
+        Idempotent = true,
+        OpenWorld = false,
+        UseStructuredContent = true,
+        OutputSchemaType = typeof(WhitespaceStateResult))]
+    [Description("Decode a Whitespace state token (stateToken from whitespace_step/whitespace_run, or from the " +
+        "dotnet-whitespace CLI state subcommand) into its contents as compact JSON, without executing anything. " +
+        "Use it to inspect what a token holds: cumulative steps and input consumption, whether the input was " +
+        "declared complete, the embedded source or its hash, and the machine state (program counter, stack, " +
+        "heap, call stack, last completed instruction). The state document uses short keys and omits null, " +
+        "false, zero, and empty values, so an absent key reads as that default: v format version, lg language " +
+        "tag (4 for Whitespace), sr embedded source or sh hex source hash, st steps, ic input consumed, " +
+        "cl input closed, x machine state (pc next instruction index, s data stack as decimal strings bottom " +
+        "first, h heap [address, value] decimal-string pairs address ascending, cs call stack return addresses " +
+        "bottom first, li last completed instruction index; li absent means no step had completed, and li 0 is " +
+        "written when present). Stack and heap integers are decimal strings (arbitrary precision). " +
+        "The embedded source (sr) is always canonical visible S/T/L notation whatever alphabet the program was " +
+        "written in, so the document carries no syntax/alphabet field and decoding needs no format argument. " +
+        "The format/alphabet arguments only describe the optional source argument, which is verified against " +
+        "the token by canonical form (any alphabet works), enables the program-bound address checks, and is " +
+        "never echoed: a hash-only token still reports sh, not sr, even when a matching source is supplied. " +
+        "A hash-only token decodes without source, showing sh instead of sr. The JSON form is read-only " +
+        "inspection output and cannot be turned back into a token or resumed from. " +
+        "Check the status field of the result for the outcome (ok, invalid_request, or parse_error for an " +
+        "unparsable supplied source); outcomes including invalid_request do not set the MCP isError flag.")]
+    public static async Task<WhitespaceStateResult> StateAsync(
+        [Description("State token (stateToken) from an earlier whitespace_step or whitespace_run result, or from the dotnet-whitespace CLI. The token is opaque, at most 1000000 characters, and must be passed back unchanged.")] string state,
+        [Description("Optional Whitespace source text to verify against the token, in the alphabet selected by format/alphabet (raw space/tab/linefeed by default). At most 1000000 characters. Verified by canonical S/T/L form (any alphabet) and never echoed in the result; omit it to decode the token as-is, including hash-only tokens.")] string? source = null,
+        [Description("Source alphabet for the optional source argument only: \"raw\" (default, space/tab/linefeed), \"stl\" (visible S/T/L), \"symbols\" (visible \u2423/\u21e5/\u23ce), or \"custom\" together with the alphabet object. It never describes the token, whose embedded source is always canonical S/T/L.")] string? format = null,
+        [Description("Custom alphabet object {space, tab, linefeed} of token strings standing for Space, Tab, and Linefeed, describing the optional source argument. Pass with format omitted or \"custom\". Tokens must be non-empty, pairwise distinct, and at most 1024 characters each; multi-character tokens are allowed (longest match wins).")] WhitespaceCustomAlphabet? alphabet = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (state.Length > MaxStateTokenLength)
+            return WhitespaceStateEngine.InvalidState(
+                $"state must be at most {MaxStateTokenLength} characters.");
+        if (source is not null && source.Length > MaxSourceLength)
+            return WhitespaceStateEngine.InvalidState(
+                $"source must be at most {MaxSourceLength} characters.");
+        if (!TryResolveAlphabet(format, alphabet, out var resolvedAlphabet, out var alphabetError))
+            return WhitespaceStateEngine.InvalidState(alphabetError);
+
+        // Decoding is CPU-bound like execution; keep the transport
+        // responsive to cancellation.
+        return await Task.Run(
+            () => WhitespaceStateEngine.ReadState(
+                source, resolvedAlphabet, state, cancellationToken),
+            CancellationToken.None).ConfigureAwait(false);
+    }
+
     // Resolves the format/alphabet arguments to an alphabet. The
     // alphabet only describes the supplied source text; a resumed
     // token's program is already canonical, so no format has to
@@ -450,7 +513,9 @@ public static class WhitespaceMcpServer
                 "either from source or by passing back a result's stateToken as state to resume from that " +
                 "exact state. Use whitespace_step to inspect the machine state (program counter, stack, heap, " +
                 "call stack, next instruction) when debugging: re-execute up to a total step count, or resume " +
-                "from a stateToken incrementally. " +
+                "from a stateToken incrementally. Use whitespace_state to decode a stateToken into its " +
+                "compact JSON contents (short keys, omitted defaults) without executing; its embedded source " +
+                "is always canonical S/T/L, so no format argument is needed for the token itself. " +
                 "Source is raw space/tab/linefeed by default; format \"stl\" selects visible S/T/L notation, " +
                 "\"symbols\" visible \u2423/\u21e5/\u23ce, and an alphabet object {space, tab, linefeed} a custom alphabet. " +
                 "An alphabet is only an encoding, not program identity: state tokens embed canonical S/T/L source, " +
@@ -466,6 +531,9 @@ public static class WhitespaceMcpServer
                     new McpServerToolCreateOptions { SerializerOptions = serializerOptions }),
                 McpServerTool.Create(
                     (Func<string?, string?, WhitespaceCustomAlphabet?, string?, long?, bool?, int?, int?, string?, long?, bool?, CancellationToken, Task<WhitespaceStepResult>>)WhitespaceMcpTools.StepAsync,
+                    new McpServerToolCreateOptions { SerializerOptions = serializerOptions }),
+                McpServerTool.Create(
+                    (Func<string, string?, string?, WhitespaceCustomAlphabet?, CancellationToken, Task<WhitespaceStateResult>>)WhitespaceMcpTools.StateAsync,
                     new McpServerToolCreateOptions { SerializerOptions = serializerOptions }),
             ],
         };

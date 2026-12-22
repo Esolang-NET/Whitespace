@@ -110,4 +110,92 @@ public sealed class WhitespaceMcpToolsTests
         await Assert.That(loop.Steps).IsEqualTo(10);
         await Assert.That(loop.StateToken).IsNotNull();
     }
+
+    [Test]
+    public async Task State_DecodesTokenWithoutExecuting()
+    {
+        var paused = await WhitespaceMcpTools.StepAsync(
+            Ws.HeapAndCall, format: "stl", steps: 4);
+        var result = await WhitespaceMcpTools.StateAsync(paused.StateToken!);
+        await Assert.That(result.Status).IsEqualTo("ok");
+        await Assert.That(result.Error).IsNull();
+        var document = result.State!;
+        await Assert.That(document.FormatVersion).IsEqualTo(1);
+        await Assert.That(document.Language).IsEqualTo(4);
+        // Embedded source is canonical S/T/L; no format was needed.
+        await Assert.That(document.Source).IsEqualTo(Ws.HeapAndCall);
+        await Assert.That(document.SourceHash).IsNull();
+        await Assert.That(document.Steps).IsEqualTo(4);
+        await Assert.That(document.State.Heap![0])
+            .IsEquivalentTo(["10", "42"]);
+        await Assert.That(document.State.CallStack).Count().IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task State_HashOnly_AndVerificationSourceFormats()
+    {
+        var paused = await WhitespaceMcpTools.StepAsync(
+            Ws.HeapAndCall, format: "stl", steps: 4,
+            includeStateSource: false);
+        var bare = await WhitespaceMcpTools.StateAsync(paused.StateToken!);
+        await Assert.That(bare.Status).IsEqualTo("ok");
+        await Assert.That(bare.State!.Source).IsNull();
+        await Assert.That(bare.State.SourceHash).IsNotNull();
+        await Assert.That(bare.State.SourceHash!.Length).IsEqualTo(32);
+
+        // format/alphabet describe only the verification source;
+        // the document still reports sh, never sr.
+        var raw = Ws.ToRaw(Ws.HeapAndCall);
+        var byRaw = await WhitespaceMcpTools.StateAsync(
+            paused.StateToken!, source: raw);
+        await Assert.That(byRaw.Status).IsEqualTo("ok");
+        await Assert.That(byRaw.State!.Source).IsNull();
+        await Assert.That(byRaw.State.SourceHash)
+            .IsEqualTo(bare.State.SourceHash);
+
+        var custom = Ws.HeapAndCall
+            .Replace("S", "[S]").Replace("T", "[T]").Replace("L", "[L]");
+        var byCustom = await WhitespaceMcpTools.StateAsync(
+            paused.StateToken!, source: custom,
+            alphabet: new WhitespaceCustomAlphabet("[S]", "[T]", "[L]"));
+        await Assert.That(byCustom.Status).IsEqualTo("ok");
+
+        var mismatch = await WhitespaceMcpTools.StateAsync(
+            paused.StateToken!, source: PrintA, format: "stl");
+        await Assert.That(mismatch.Status).IsEqualTo("invalid_request");
+        await Assert.That(mismatch.State).IsNull();
+        await Assert.That(mismatch.Error).Contains("hash");
+    }
+
+    [Test]
+    public async Task State_InvalidRequestsAndParseError()
+    {
+        var garbage = await WhitespaceMcpTools.StateAsync("!!!");
+        await Assert.That(garbage.Status).IsEqualTo("invalid_request");
+        await Assert.That(garbage.State).IsNull();
+        await Assert.That(garbage.Error).IsNotNull();
+
+        var paused = await WhitespaceMcpTools.StepAsync(
+            PrintA, format: "stl", steps: 1);
+        var badFormat = await WhitespaceMcpTools.StateAsync(
+            paused.StateToken!, format: "bogus");
+        await Assert.That(badFormat.Status).IsEqualTo("invalid_request");
+
+        var tooLongState = await WhitespaceMcpTools.StateAsync(
+            new string('1', WhitespaceMcpTools.MaxStateTokenLength + 1));
+        await Assert.That(tooLongState.Status).IsEqualTo("invalid_request");
+        await Assert.That(tooLongState.Error).Contains("state must be");
+
+        var tooLongSource = await WhitespaceMcpTools.StateAsync(
+            paused.StateToken!,
+            source: new string('S', WhitespaceMcpTools.MaxSourceLength + 1),
+            format: "stl");
+        await Assert.That(tooLongSource.Status).IsEqualTo("invalid_request");
+        await Assert.That(tooLongSource.Error).Contains("source must be");
+
+        var unparsable = await WhitespaceMcpTools.StateAsync(
+            paused.StateToken!, source: "SS", format: "stl");
+        await Assert.That(unparsable.Status).IsEqualTo("parse_error");
+        await Assert.That(unparsable.State).IsNull();
+    }
 }

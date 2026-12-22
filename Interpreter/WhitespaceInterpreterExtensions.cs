@@ -42,7 +42,7 @@ public static class WhitespaceInterpreterExtensions
         var maxOutputBytesOption = MaxOutputOption();
 
         rootCommand.Description =
-            "Run Whitespace programs from .ws files (raw space/tab/linefeed by default) or --source text, resume from a state token, step through execution, or convert between raw and visible/custom alphabets.";
+            "Run Whitespace programs from .ws files (raw space/tab/linefeed by default) or --source text, resume from a state token, step through execution, decode a state token to JSON (state subcommand), or convert between raw and visible/custom alphabets.";
         rootCommand.Arguments.Add(pathArgument);
         rootCommand.Options.Add(sourceOption);
         rootCommand.Options.Add(stateOption);
@@ -52,6 +52,7 @@ public static class WhitespaceInterpreterExtensions
         rootCommand.Options.Add(timeoutMsOption);
         rootCommand.Options.Add(maxOutputBytesOption);
         rootCommand.Add(BuildStepCommand(alphabetOptions));
+        rootCommand.Add(BuildStateCommand(alphabetOptions));
         rootCommand.Add(BuildConvertCommand(alphabetOptions));
 
         rootCommand.SetAction((parseResult, cancellationToken) =>
@@ -128,6 +129,41 @@ public static class WhitespaceInterpreterExtensions
                 parseResult.GetValue(maxOutputBytesOption),
                 cancellationToken));
         return stepCommand;
+    }
+
+    static Command BuildStateCommand(WhitespaceAlphabetOptions alphabetOptions)
+    {
+        var tokenArgument = new Argument<string>("token")
+        {
+            Description = "State token from a previous step/run result (or the dotnet-whitespace-mcp server) to decode. The token embeds canonical S/T/L source, so the alphabet the program was written in need not be repeated; a hash-only token decodes without a source and shows the source hash instead.",
+        };
+        var pathArgument = new Argument<string?>("path")
+        {
+            Description = "Optional Whitespace source file to verify against the token (compared by canonical S/T/L form, so any alphabet selected by --syntax/--alphabet-* works; the supplied source is not echoed in the JSON).",
+            Arity = ArgumentArity.ZeroOrOne,
+        };
+        var sourceOption = new Option<string?>("--source")
+        {
+            Description = "Optional inline Whitespace source text to verify against the token instead of a file, in the alphabet selected by --syntax/--alphabet-* (default raw). The alphabet options describe only this supplied source, never the token: the token's embedded source is always canonical S/T/L.",
+            DefaultValueFactory = _ => null,
+        };
+        var stateCommand = new Command(
+            "state",
+            "Decode a state token and write its contents as compact JSON (read-only inspection; the JSON cannot be turned back into a token). Keys are short and null/false/zero/empty values are omitted, so an absent key reads as that default: v format version, lg language tag (4 for Whitespace), sr embedded canonical S/T/L source or sh hex source hash (hash-only token), st cumulative steps, ic input consumed, cl input closed, x machine state (pc next instruction index, s data stack as decimal strings bottom first, h heap [address, value] decimal-string pairs, cs call stack return addresses, li last completed instruction index). No syntax/alphabet field is carried because the embedded source is always canonical S/T/L; --syntax/--alphabet-* only describe an optional verification source (path or --source), which must match the token. Exit codes: 0 decoded, 1 error.")
+        {
+            tokenArgument,
+            pathArgument,
+            sourceOption,
+        };
+        stateCommand.SetAction((parseResult, cancellationToken) =>
+            WhitespaceCommandActions.StateAsync(
+                parseResult,
+                alphabetOptions,
+                parseResult.GetValue(tokenArgument)!,
+                parseResult.GetValue(pathArgument),
+                parseResult.GetValue(sourceOption),
+                cancellationToken));
+        return stateCommand;
     }
 
     static Command BuildConvertCommand(WhitespaceAlphabetOptions alphabetOptions)

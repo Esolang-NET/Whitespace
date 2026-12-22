@@ -50,8 +50,9 @@ takes no arguments. Point your MCP client at it, for example:
 | --- | --- |
 | `whitespace_run` | Run a Whitespace program (from source or a state token) and return its output. |
 | `whitespace_step` | Execute a Whitespace program up to a step count (re-execution or state-token resume) and return the machine state. |
+| `whitespace_state` | Decode a state token into its compact JSON contents without executing. |
 
-Both tools take `source` plus an alphabet selection: `format` is `"raw"`
+The tools take `source` plus an alphabet selection: `format` is `"raw"`
 (default, space/tab/linefeed), `"stl"` (visible S/T/L), `"symbols"` (visible
 ␣/⇥/⏎), or `"custom"` together with an `alphabet` object
 `{space, tab, linefeed}` of custom token strings (the object may also be
@@ -81,6 +82,25 @@ the input beyond the previous `inputConsumed`). Exhausting the input stops
 with `waiting_input` unless `inputClosed` declares it complete. The result
 state carries the program counter, next/last instruction, and the stack,
 heap, and call stack (decimal strings, truncated to 256 entries each).
+
+`whitespace_state` decodes a `state` token without executing and returns
+the token's contents as a compact JSON document in the result's `state`
+field (the same document the CLI `state` subcommand writes). Keys are
+short and null/`false`/zero/empty values are omitted, so an absent key
+reads as that default: `v` format version, `lg` language tag (4 =
+Whitespace), `sr` embedded source or `sh` hex source hash (hash-only
+token), `st` cumulative steps, `ic` input consumed, `cl` input closed, and
+`x` machine state (`pc` next instruction index, `s` data stack as decimal
+strings bottom first, `h` heap `[address, value]` decimal-string pairs,
+`cs` call stack return addresses, `li` last completed instruction index).
+The embedded source is always canonical S/T/L whatever alphabet the
+program was written in, so the document carries no syntax/alphabet field
+and decoding needs no `format` argument; `format`/`alphabet` only describe
+the optional `source` argument, which is verified against the token by
+canonical form and never echoed (a hash-only token still reports `sh`).
+A hash-only token decodes without `source`. The JSON is read-only
+inspection output and cannot be turned back into a token. Statuses: `ok`,
+`invalid_request`, `parse_error` (unparsable supplied `source`).
 
 One step is one instruction, including mark and end. `steps` and
 `inputConsumed` are cumulative across resumes; output is the full output

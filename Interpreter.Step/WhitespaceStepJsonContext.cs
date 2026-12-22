@@ -1,3 +1,4 @@
+using Esolang.Whitespace.Processor;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -14,4 +15,7 @@ namespace Esolang.Whitespace.Interpreter.Step;
 [JsonSerializable(typeof(WhitespaceStepLastStep))]
 [JsonSerializable(typeof(WhitespaceStepHeapEntry))]
 [JsonSerializable(typeof(WhitespaceStepWaitingForInput))]
+[JsonSerializable(typeof(WhitespaceStateResult))]
+[JsonSerializable(typeof(WhitespaceStateJsonDocument))]
+[JsonSerializable(typeof(WhitespaceStateJsonMachineState))]
 sealed partial class WhitespaceStepJsonContext : JsonSerializerContext;

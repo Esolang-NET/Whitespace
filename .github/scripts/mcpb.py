@@ -76,11 +76,12 @@ RIDS = {
     "osx-arm64": ("darwin", TOOL),
 }
 HOST_RID = "linux-x64"
-EXPECTED_TOOLS = ["whitespace_run", "whitespace_step"]
+EXPECTED_TOOLS = ["whitespace_run", "whitespace_step", "whitespace_state"]
 
 DESCRIPTION = (
-    "Run and step Whitespace (esolang) via bounded whitespace_run and "
-    "whitespace_step MCP tools with state tokens. On platforms without "
+    "Run, step, and inspect Whitespace (esolang) via bounded "
+    "whitespace_run, whitespace_step, and whitespace_state MCP tools "
+    "with state tokens. On platforms without "
     f"a bundle, run `dnx {TOOL}` instead."
 )
 LONG_DESCRIPTION = (
@@ -89,7 +90,9 @@ LONG_DESCRIPTION = (
     "as state to resume from that exact state. Use whitespace_step to "
     "inspect the machine state (program counter, stack, heap, call "
     "stack, next instruction) when debugging: re-execute up to a total "
-    "step count, or resume from a stateToken incrementally. Source is "
+    "step count, or resume from a stateToken incrementally. Use "
+    "whitespace_state to decode a stateToken into its compact JSON "
+    "contents without executing. Source is "
     "raw space/tab/linefeed by default; format \"stl\" selects visible "
     "S/T/L notation, \"symbols\" visible symbol notation, and an "
     "alphabet object {space, tab, linefeed} a custom alphabet. An "

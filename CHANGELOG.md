@@ -8,6 +8,24 @@ The format is based on Keep a Changelog.
 
 ### Added
 
+- Read-only state token JSON: the CLI gains a `state` subcommand
+  (`dotnet-whitespace state <stateToken>`) and the MCP server a
+  `whitespace_state` tool, both decoding a state token into a
+  compact JSON document without executing anything. Keys are short
+  (`v`/`lg`/`sr`/`sh`/`st`/`ic`/`cl`/`x`, with `pc`/`s`/`h`/`cs`/`li`
+  inside `x`; `lg` is 4 for Whitespace) and null, false, zero, and
+  empty collections are omitted, so an absent key reads as that
+  default. Stack and heap integers are decimal strings. The
+  embedded source (`sr`) is always canonical visible S/T/L whatever
+  alphabet the program was written in, so no syntax/alphabet field
+  is carried and decoding needs no alphabet selection; the CLI
+  `--syntax`/`--alphabet-*` options and the MCP `format`/`alphabet`
+  arguments only describe an optional source supplied for
+  verification, which is checked by canonical form and not echoed.
+  A hash-only token decodes without a supplied source, reporting
+  the hex source hash (`sh`). The JSON form is inspection output
+  only and cannot be turned back into a token.
+
 - `Esolang.Whitespace.Generator`: a `string?` input parameter is
   now accepted, matching the Piet generator. A `null` argument
   reads as empty input. A `string?` combined with a `string` input

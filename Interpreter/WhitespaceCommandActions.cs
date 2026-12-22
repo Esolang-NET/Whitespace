@@ -9,7 +9,7 @@ namespace Esolang.Whitespace.Interpreter;
 
 // The root command (console execution, plus the bounded
 // --state/--max-steps/--input/--json form), the `step` subcommand,
-// and the `convert` subcommand. Bounded and step execution run
+// the read-only `state` subcommand, and the `convert` subcommand. Bounded and step execution run
 // through the shared WhitespaceStepEngine core the MCP
 // whitespace_run/whitespace_step tools use, so the result shape,
 // state tokens, and execution semantics are identical across the CLI
@@ -271,6 +271,58 @@ static class WhitespaceCommandActions
         }
         error.WriteLine($"error: {validationError}");
         return 1;
+    }
+
+    // Read-only state token inspection: decode the token and write
+    // its compact JSON form (short keys, omitted defaults) as the
+    // only stdout output. The token embeds canonical S/T/L source,
+    // so no alphabet is needed for the token itself; the recursive
+    // --syntax/--alphabet-* options only describe an optional
+    // verification source (path or --source, any alphabet), which
+    // must match the token and is not echoed. A hash-only token
+    // decodes without a source, showing the source hash (sh).
+    public static async Task<int> StateAsync(
+        ParseResult parseResult,
+        WhitespaceAlphabetOptions alphabetOptions,
+        string token,
+        string? path,
+        string? source,
+        CancellationToken cancellationToken)
+    {
+        var output = parseResult.InvocationConfiguration.Output;
+        var error = parseResult.InvocationConfiguration.Error;
+        string? validationError = null;
+        if (!alphabetOptions.TryResolve(parseResult, out var alphabet, out _, out var alphabetError))
+            validationError = alphabetError;
+        else if (!string.IsNullOrWhiteSpace(path) && source is not null)
+            validationError = "path and --source cannot be specified together.";
+        if (validationError is not null)
+        {
+            error.WriteLine($"error: {validationError}");
+            return 1;
+        }
+        try
+        {
+            var (sourceText, loadError) = await LoadSourceAsync(path, source, cancellationToken);
+            if (loadError is not null)
+            {
+                error.WriteLine($"error: {loadError}");
+                return 1;
+            }
+            var result = WhitespaceStateEngine.ReadState(
+                sourceText, alphabet, token, cancellationToken);
+            if (result.State is null)
+            {
+                error.WriteLine($"error: {result.Error}");
+                return 1;
+            }
+            output.WriteLine(WhitespaceStateJson.Serialize(result.State));
+            return 0;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            return 130;
+        }
     }
 
     // Loads source text from --source or from a UTF-8 text file

@@ -185,9 +185,58 @@ public static class WhitespaceStateToken
         int maxSourceLength = MaxSourceLength,
         CancellationToken cancellationToken = default)
     {
+        snapshot = null;
+        if (!TryDecodeCore(
+                token, suppliedCanonicalSource, requireSource: true,
+                out var decoded, out error, maxSourceLength,
+                cancellationToken))
+            return false;
+        var program = decoded!.Program!;
+        var resume = decoded.ResumeState;
+        var lastStep = decoded.LastInstructionIndex < 0
+            ? null
+            : new WhitespaceStepInfo(
+                program.Instructions[decoded.LastInstructionIndex].CommandName,
+                decoded.LastInstructionIndex,
+                resume.ProgramCounter,
+                resume.Stack.Count);
+        snapshot = new WhitespaceStateTokenSnapshot(
+            decoded.Source!, program, resume, decoded.InputConsumed,
+            decoded.InputClosed, lastStep, decoded.SourceEmbedded);
+        return true;
+    }
+
+    // Decoded token contents before snapshot/JSON shaping. Source
+    // and Program are null only for a hash-only token decoded
+    // without a supplied source (the read-only state JSON form);
+    // SourceHash is set exactly for hash-only tokens.
+    internal sealed record DecodedState(
+        string? Source,
+        byte[]? SourceHash,
+        WhitespaceProgram? Program,
+        WhitespaceResumeState ResumeState,
+        long InputConsumed,
+        bool InputClosed,
+        int LastInstructionIndex,
+        bool SourceEmbedded);
+
+    // Shared decode core. With requireSource, a hash-only token
+    // without a supplied source is an error (resuming needs the
+    // program); without it, the payload is still decoded and the
+    // program-counter bounds that need the instruction count fall
+    // back to the int range, so the state can be inspected as-is.
+    internal static bool TryDecodeCore(
+        string token,
+        string? suppliedCanonicalSource,
+        bool requireSource,
+        out DecodedState? decoded,
+        out string error,
+        int maxSourceLength,
+        CancellationToken cancellationToken)
+    {
         ArgumentNullException.ThrowIfNull(token);
         ArgumentOutOfRangeException.ThrowIfNegative(maxSourceLength);
-        snapshot = null;
+        decoded = null;
         error = string.Empty;
         if (!StateTokenFormat.TryDecode(
                 token.AsSpan(), StateTokenLanguage.Whitespace,
@@ -205,7 +254,8 @@ public static class WhitespaceStateToken
         }
 
         var reader = new StateTokenPayloadReader(payload.AsMemory());
-        string source;
+        string? source;
+        byte[]? sourceHash = null;
         if (sourceEmbedded)
         {
             if (!reader.TryReadString(maxSourceLength, out source, out var readError))
@@ -228,50 +278,67 @@ public static class WhitespaceStateToken
                 error = "State token payload is malformed.";
                 return false;
             }
+            sourceHash = hash;
             if (suppliedCanonicalSource is null)
             {
-                error = "State token does not embed the source; supply the source to resume.";
-                return false;
+                if (requireSource)
+                {
+                    error = "State token does not embed the source; supply the source to resume.";
+                    return false;
+                }
+                source = null;
             }
-            if (suppliedCanonicalSource.Length > maxSourceLength)
+            else
             {
-                error = "Supplied source exceeds the length limit.";
-                return false;
+                if (suppliedCanonicalSource.Length > maxSourceLength)
+                {
+                    error = "Supplied source exceeds the length limit.";
+                    return false;
+                }
+                Span<byte> expectedHash = stackalloc byte[SourceHashLength];
+                ComputeSourceHash(suppliedCanonicalSource.AsSpan(), expectedHash);
+                if (!hash.AsSpan().SequenceEqual(expectedHash))
+                {
+                    error = "Supplied source does not match the state token source hash.";
+                    return false;
+                }
+                source = suppliedCanonicalSource;
             }
-            Span<byte> expectedHash = stackalloc byte[SourceHashLength];
-            ComputeSourceHash(suppliedCanonicalSource.AsSpan(), expectedHash);
-            if (!hash.AsSpan().SequenceEqual(expectedHash))
-            {
-                error = "Supplied source does not match the state token source hash.";
-                return false;
-            }
-            source = suppliedCanonicalSource;
         }
 
-        WhitespaceProgram program;
-        try
+        WhitespaceProgram? program = null;
+        if (source is not null)
         {
-            program = WhitespaceParser.Parse(source, WhitespaceAlphabet.Stl);
-        }
-        catch (WhitespaceParseException ex)
-        {
-            error = $"State token source does not parse: {ex.Message}";
-            return false;
-        }
-        if (program.CanonicalSource != source)
-        {
-            error = "State token source is not in canonical visible notation.";
-            return false;
+            try
+            {
+                program = WhitespaceParser.Parse(source, WhitespaceAlphabet.Stl);
+            }
+            catch (WhitespaceParseException ex)
+            {
+                error = $"State token source does not parse: {ex.Message}";
+                return false;
+            }
+            if (program.CanonicalSource != source)
+            {
+                error = "State token source is not in canonical visible notation.";
+                return false;
+            }
         }
 
-        if (!TryReadBounded(reader, program.Instructions.Count, out var pc)
+        // Without the program (hash-only token, no source supplied)
+        // the address bounds can only be the int range the resume
+        // state itself uses.
+        var addressBound = program?.Instructions.Count ?? int.MaxValue;
+        if (!TryReadBounded(reader, addressBound, out var pc)
             || !TryReadCumulative(reader, out var steps)
             || !TryReadCumulative(reader, out var inputConsumed)
             || !reader.TryReadUnsigned(out var inputClosedValue)
             || inputClosedValue > 1
             || !reader.TryReadSigned(out var lastInstructionIndex)
             || lastInstructionIndex < -1
-            || lastInstructionIndex >= program.Instructions.Count)
+            || (program is not null
+                ? lastInstructionIndex >= program.Instructions.Count
+                : lastInstructionIndex > int.MaxValue))
         {
             error = "State token payload is malformed.";
             return false;
@@ -321,7 +388,7 @@ public static class WhitespaceStateToken
         var callStack = new List<int>(callCount);
         for (var i = 0; i < callCount; i++)
         {
-            if (!TryReadBounded(reader, program.Instructions.Count, out var address))
+            if (!TryReadBounded(reader, addressBound, out var address))
             {
                 error = "State token payload is malformed.";
                 return false;
@@ -335,16 +402,11 @@ public static class WhitespaceStateToken
             return false;
         }
 
-        var resume = new WhitespaceResumeState(pc, steps, stack, heap, callStack);
-        var lastStep = lastInstructionIndex < 0
-            ? null
-            : new WhitespaceStepInfo(
-                program.Instructions[(int)lastInstructionIndex].CommandName,
-                (int)lastInstructionIndex,
-                pc,
-                stack.Count);
-        snapshot = new WhitespaceStateTokenSnapshot(
-            source, program, resume, inputConsumed, inputClosedValue == 1, lastStep, sourceEmbedded);
+        decoded = new DecodedState(
+            source, sourceHash, program,
+            new WhitespaceResumeState(pc, steps, stack, heap, callStack),
+            inputConsumed, inputClosedValue == 1,
+            (int)lastInstructionIndex, sourceEmbedded);
         return true;
     }
 
