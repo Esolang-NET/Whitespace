@@ -196,5 +196,5 @@ public sealed record WhitespaceStateResult(
     [property: Description("Error detail, or null when status is ok.")]
     string? Error,
     [property: JsonPropertyName("state")]
-    [property: Description("Decoded state token as a compact JSON document: v (format version), lg (language tag, 4 for Whitespace), sr (embedded canonical S/T/L source) or sh (hex source hash), st (steps), ic (input consumed), cl (input closed), x (machine state: pc, s stack, h heap pairs, cs call stack, li last instruction index). Null, false, zero, and empty collections are omitted, so an absent key reads as that default. Read-only inspection form; it cannot be turned back into a token.")]
+    [property: Description("Decoded state token as a compact JSON document: v (format version), lg (language tag, 4 for Whitespace), sr (embedded canonical S/T/L source) or sh (hex source hash), st (steps), ic (input consumed), cl (input closed), x (machine state: pc, s stack, h heap pairs, cs call stack, li last instruction index; li absent means none is recorded, and li 0 is written when present). Null, false, zero, and empty collections are omitted, so an absent key reads as that default. Read-only inspection form; it cannot be turned back into a token.")]
     WhitespaceStateJsonDocument? State);

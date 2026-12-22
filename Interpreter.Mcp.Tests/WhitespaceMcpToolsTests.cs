@@ -160,6 +160,12 @@ public sealed class WhitespaceMcpToolsTests
             alphabet: new WhitespaceCustomAlphabet("[S]", "[T]", "[L]"));
         await Assert.That(byCustom.Status).IsEqualTo("ok");
 
+        var bySymbols = await WhitespaceMcpTools.StateAsync(
+            paused.StateToken!, source: Ws.ToSymbols(Ws.HeapAndCall),
+            format: "symbols");
+        await Assert.That(bySymbols.Status).IsEqualTo("ok");
+        await Assert.That(bySymbols.State!.Source).IsNull();
+
         var mismatch = await WhitespaceMcpTools.StateAsync(
             paused.StateToken!, source: PrintA, format: "stl");
         await Assert.That(mismatch.Status).IsEqualTo("invalid_request");
@@ -170,6 +176,10 @@ public sealed class WhitespaceMcpToolsTests
     [Test]
     public async Task State_InvalidRequestsAndParseError()
     {
+        var nullState = await WhitespaceMcpTools.StateAsync(null!);
+        await Assert.That(nullState.Status).IsEqualTo("invalid_request");
+        await Assert.That(nullState.Error).Contains("state is required");
+
         var garbage = await WhitespaceMcpTools.StateAsync("!!!");
         await Assert.That(garbage.Status).IsEqualTo("invalid_request");
         await Assert.That(garbage.State).IsNull();

@@ -86,13 +86,14 @@ heap, and call stack (decimal strings, truncated to 256 entries each).
 `whitespace_state` decodes a `state` token without executing and returns
 the token's contents as a compact JSON document in the result's `state`
 field (the same document the CLI `state` subcommand writes). Keys are
-short and null/`false`/zero/empty values are omitted, so an absent key
+short and null/`false`/zero/empty collections are omitted, so an absent key
 reads as that default: `v` format version, `lg` language tag (4 =
 Whitespace), `sr` embedded source or `sh` hex source hash (hash-only
 token), `st` cumulative steps, `ic` input consumed, `cl` input closed, and
 `x` machine state (`pc` next instruction index, `s` data stack as decimal
 strings bottom first, `h` heap `[address, value]` decimal-string pairs,
-`cs` call stack return addresses, `li` last completed instruction index).
+`cs` call stack return addresses, `li` last completed instruction index;
+`li` absent means none is recorded, and `li: 0` is written when present).
 The embedded source is always canonical S/T/L whatever alphabet the
 program was written in, so the document carries no syntax/alphabet field
 and decoding needs no `format` argument; `format`/`alphabet` only describe

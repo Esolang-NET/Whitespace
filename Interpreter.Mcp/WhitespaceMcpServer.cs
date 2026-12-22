@@ -363,7 +363,7 @@ public static class WhitespaceMcpTools
         "tag (4 for Whitespace), sr embedded source or sh hex source hash, st steps, ic input consumed, " +
         "cl input closed, x machine state (pc next instruction index, s data stack as decimal strings bottom " +
         "first, h heap [address, value] decimal-string pairs address ascending, cs call stack return addresses " +
-        "bottom first, li last completed instruction index; li absent means no step had completed, and li 0 is " +
+        "bottom first, li last completed instruction index; li absent means none is recorded, and li 0 is " +
         "written when present). Stack and heap integers are decimal strings (arbitrary precision). " +
         "The embedded source (sr) is always canonical visible S/T/L notation whatever alphabet the program was " +
         "written in, so the document carries no syntax/alphabet field and decoding needs no format argument. " +
@@ -381,6 +381,10 @@ public static class WhitespaceMcpTools
         [Description("Custom alphabet object {space, tab, linefeed} of token strings standing for Space, Tab, and Linefeed, describing the optional source argument. Pass with format omitted or \"custom\". Tokens must be non-empty, pairwise distinct, and at most 1024 characters each; multi-character tokens are allowed (longest match wins).")] WhitespaceCustomAlphabet? alphabet = null,
         CancellationToken cancellationToken = default)
     {
+        // A crafted call can still pass null for the required
+        // argument; report it instead of throwing.
+        if (state is null)
+            return WhitespaceStateEngine.InvalidState("state is required.");
         if (state.Length > MaxStateTokenLength)
             return WhitespaceStateEngine.InvalidState(
                 $"state must be at most {MaxStateTokenLength} characters.");

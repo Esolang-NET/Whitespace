@@ -101,7 +101,7 @@ and defaults are omitted to keep the document small:
 | `x.li` | last completed instruction index |
 
 Null, `false`, zero, and empty collections are omitted, so an absent key
-reads as that default (`x.li` absent means no step had completed; `x.li: 0`
+reads as that default (`x.li` absent means none is recorded; `x.li: 0`
 is written when present). Stack and heap integers are decimal strings
 (arbitrary precision). There is no syntax/alphabet field: the embedded
 source is always canonical S/T/L whatever alphabet the program was written

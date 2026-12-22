@@ -93,6 +93,33 @@ public sealed class McpServerTransportTests
         await Assert.That(toolNames).IsEquivalentTo(
             ["whitespace_run", "whitespace_step", "whitespace_state"]);
 
+        // whitespace_state omits default-valued keys, so its output
+        // schema must require only the always-written keys; a
+        // required omittable key would make structuredContent
+        // violate its own schema for strict clients.
+        var stateTool = tools.EnumerateArray().Single(
+            static tool => tool.GetProperty("name").GetString()
+                == "whitespace_state");
+        var annotations = stateTool.GetProperty("annotations");
+        await Assert.That(annotations.GetProperty("readOnlyHint")
+            .GetBoolean()).IsTrue();
+        await Assert.That(annotations.GetProperty("destructiveHint")
+            .GetBoolean()).IsFalse();
+        await Assert.That(stateTool.GetProperty("inputSchema")
+            .GetProperty("required").EnumerateArray()
+            .Select(static e => e.GetString()!).ToArray())
+            .IsEquivalentTo(["state"]);
+        var stateSchema = stateTool.GetProperty("outputSchema")
+            .GetProperty("properties").GetProperty("state");
+        await Assert.That(stateSchema.GetProperty("required")
+            .EnumerateArray().Select(static e => e.GetString()!).ToArray())
+            .IsEquivalentTo(["v", "lg", "x"]);
+        var xSchema = stateSchema.GetProperty("properties")
+            .GetProperty("x");
+        await Assert.That(
+            !xSchema.TryGetProperty("required", out var xRequired)
+            || xRequired.GetArrayLength() == 0).IsTrue();
+
         var run = await RequestAsync(3, "tools/call",
             $$$"""{"name":"whitespace_run","arguments":{"source":"{{{Ws.PrintA}}}","format":"stl"}}""");
         var runResult = run.GetProperty("result");

@@ -338,7 +338,7 @@ public static class WhitespaceStateToken
             || lastInstructionIndex < -1
             || (program is not null
                 ? lastInstructionIndex >= program.Instructions.Count
-                : lastInstructionIndex > int.MaxValue))
+                : lastInstructionIndex >= int.MaxValue))
         {
             error = "State token payload is malformed.";
             return false;

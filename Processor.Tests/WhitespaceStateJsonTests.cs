@@ -232,6 +232,7 @@ public sealed class WhitespaceStateJsonTests
         {
             CraftHashOnly((ulong)int.MaxValue + 1, -1),
             CraftHashOnly(0, (long)int.MaxValue + 1),
+            CraftHashOnly(0, int.MaxValue),
             CraftHashOnly(0, -1, (ulong)int.MaxValue + 1, withCall: true),
             CraftHashOnly(0, -2),
         })
@@ -241,5 +242,51 @@ public sealed class WhitespaceStateJsonTests
             await Assert.That(failed).IsNull();
             await Assert.That(error).Contains("malformed");
         }
+    }
+
+    [Test]
+    public async Task EmptyProgram_SourceWrittenAsEmptyString()
+    {
+        var context = new WhitespaceContext(Ws.Program(string.Empty));
+        WhitespaceStateToken.TryIssue(context, 0, false, true, out var token, out _);
+        await Assert.That(WhitespaceStateJson.TryDecode(
+            token!, null, out var document, out _)).IsTrue();
+        await Assert.That(document!.Source).IsEqualTo(string.Empty);
+        await Assert.That(WhitespaceStateJson.Serialize(document))
+            .IsEqualTo("{\"v\":1,\"lg\":4,\"sr\":\"\",\"x\":{}}");
+
+        WhitespaceStateToken.TryIssue(context, 0, false, false, out var hashOnly, out _);
+        await Assert.That(WhitespaceStateJson.TryDecode(
+            hashOnly!, null, out var hashDocument, out _)).IsTrue();
+        await Assert.That(hashDocument!.Source).IsNull();
+        await Assert.That(hashDocument.SourceHash).IsNotNull();
+    }
+
+    [Test]
+    public async Task StackAndCallStack_BottomFirstOrder()
+    {
+        // push 1; push 2; push 3; call S; end; S: call T; return;
+        // T: push 4; return. Paused inside T: stack [1,2,3],
+        // call stack [return-to-end, return-to-S] bottom first.
+        var program = Ws.Push(1) + Ws.Push(2) + Ws.Push(3)
+            + Ws.Call("S") + Ws.End
+            + Ws.Mark("S") + Ws.Call("T") + Ws.Return
+            + Ws.Mark("T") + Ws.Push(4) + Ws.Return;
+        var context = new WhitespaceContext(Ws.Program(program))
+        {
+            MaxSteps = 7,
+        };
+        try { await Ws.RunContextAsync(context); }
+        catch (WhitespaceStepLimitException) { }
+        WhitespaceStateToken.TryIssue(context, 0, false, true, out var token, out _);
+        await Assert.That(WhitespaceStateJson.TryDecode(
+            token!, null, out var document, out _)).IsTrue();
+        await Assert.That(document!.State.Stack)
+            .IsEquivalentTo(["1", "2", "3"]);
+        await Assert.That(document.State.CallStack!.Count).IsEqualTo(2);
+        await Assert.That(document.State.CallStack[0])
+            .IsLessThan(document.State.CallStack[1]);
+        var json = WhitespaceStateJson.Serialize(document);
+        await Assert.That(json).Contains("\"s\":[\"1\",\"2\",\"3\"]");
     }
 }

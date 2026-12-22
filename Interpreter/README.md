@@ -84,16 +84,17 @@ inspection; the JSON cannot be turned back into a token):
 ```bash
 dotnet-whitespace state <stateToken>
 dotnet-whitespace state <stateToken> program.ws
-dotnet-whitespace --syntax stl state <stateToken> --source SSSTLLL
+dotnet-whitespace --syntax stl state <stateToken> --source SSSTLLLL
 ```
 
-Keys are short and null/`false`/zero/empty values are omitted, so an absent
+Keys are short and null/`false`/zero/empty collections are omitted, so an absent
 key reads as that default: `v` format version, `lg` language tag (4 =
 Whitespace), `sr` embedded source or `sh` hex source hash (hash-only
 token), `st` cumulative steps, `ic` input consumed, `cl` input closed, and
 `x` machine state (`pc` next instruction index, `s` data stack as decimal
 strings bottom first, `h` heap `[address, value]` decimal-string pairs,
-`cs` call stack return addresses, `li` last completed instruction index).
+`cs` call stack return addresses, `li` last completed instruction index;
+`li` absent means none is recorded, and `li: 0` is written when present).
 The embedded source is always canonical S/T/L whatever alphabet the
 program was written in, so no syntax/alphabet field is carried and decoding
 needs no alphabet; `--syntax`/`--alphabet-*` only describe an optional
