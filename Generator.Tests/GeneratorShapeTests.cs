@@ -291,9 +291,11 @@ public sealed class GeneratorShapeTests
             assembly, "Demo.Sample", "EchoNumberNullableString", [null]))
             .IsEqualTo(GeneratorHarness.InvokeStatic(
                 assembly, "Demo.Sample", "EchoNumberNullableString", ""));
+#pragma warning disable RS1035 // The expected newline is the platform one the generated code uses.
         await Assert.That(GeneratorHarness.InvokeStatic(
             assembly, "Demo.Sample", "EchoNumberNullableString", "42\n"))
             .IsEqualTo("42" + Environment.NewLine);
+#pragma warning restore RS1035
         await Assert.That(GeneratorHarness.InvokeStatic(
             assembly, "Demo.Sample", "EchoKeyword", [null]))
             .IsEqualTo(GeneratorHarness.InvokeStatic(
