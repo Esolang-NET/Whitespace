@@ -162,7 +162,7 @@ jobs:
           tag="$RELEASE_TAG"
           case "$tag" in
             v*) ;;
-            *) echo "::error::Release tag must look like v<version>, got: $tag" >&2; exit 1 ;;
+            *) echo "::error::Release tag must look like v<version>, got: $tag"; exit 1 ;;
           esac
           version="${tag#v}"
           mkdir -p artifacts/executables
@@ -171,11 +171,11 @@ jobs:
               case "$rid" in
                 win-*) exe="${tool}.exe" ;;
                 linux-*|osx-*) exe="$tool" ;;
-                *) echo "::error::Unsupported RID: $rid" >&2; exit 1 ;;
+                *) echo "::error::Unsupported RID: $rid"; exit 1 ;;
               esac
               nupkg="artifacts/aot/${tool}.${rid}.${version}.nupkg"
               if [ ! -f "$nupkg" ]; then
-                echo "::error::Expected RID tool package not found: $nupkg (tag $tag does not match the package version?)" >&2
+                echo "::error::Expected RID tool package not found: $nupkg (tag $tag does not match the package version?)"
                 exit 1
               fi
               stage="$(mktemp -d)"
@@ -349,11 +349,11 @@ jobs:
           mcpb_assets=(artifacts/mcpb/*.mcpb)
 
           if [ "${#exe_assets[@]}" -ne 8 ]; then
-            echo "::error::Expected 8 standalone executable assets, found ${#exe_assets[@]}" >&2
+            echo "::error::Expected 8 standalone executable assets, found ${#exe_assets[@]}"
             exit 1
           fi
           if [ "${#mcpb_assets[@]}" -ne 4 ]; then
-            echo "::error::Expected 4 .mcpb bundle assets, found ${#mcpb_assets[@]}" >&2
+            echo "::error::Expected 4 .mcpb bundle assets, found ${#mcpb_assets[@]}"
             exit 1
           fi
 

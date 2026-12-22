@@ -16,7 +16,10 @@ dotnet tool install -g dotnet-whitespace-mcp
 MCP clients that install servers from `.mcpb` bundles can use the
 per-platform bundles (`dotnet-whitespace-mcp-v<version>-<rid>.mcpb`
 for win-x64, linux-x64, osx-x64, and osx-arm64) attached to each
-GitHub Release. On a platform without a bundle, use `dnx` below.
+GitHub Release. The bundles (and the executables inside them) are
+unsigned; each release asset carries a GitHub build-provenance
+attestation instead. On a platform without a bundle, use `dnx`
+below.
 
 Or run it without installing, via `dnx`:
 

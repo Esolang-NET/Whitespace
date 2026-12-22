@@ -125,7 +125,7 @@ jobs:
           with open(sys.argv[1] + "/dotnet-whitespace-mcp.exe", "wb") as f:
               f.write(data)
           PY
-          version=$(python -c "import json; print(json.load(open('Interpreter.Mcp/.mcp/server.json'))['version'])")
+          version=$(python -c "import json; print(json.load(open('Interpreter.Mcp/.mcp/server.json', encoding='utf-8'))['version'])")
           python .github/scripts/mcpb.py probe --expect-version "$version" "$stage/dotnet-whitespace-mcp.exe"
 
 
@@ -143,7 +143,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          version=$(python3 -c "import json; print(json.load(open('Interpreter.Mcp/.mcp/server.json'))['version'])")
+          version=$(python3 -c "import json; print(json.load(open('Interpreter.Mcp/.mcp/server.json', encoding='utf-8'))['version'])")
           tag="v${version}"
           base="${RUNNER_TEMP}/mcpb-dryrun"
           mkdir -p "$base/executables" "$base/mcpb"

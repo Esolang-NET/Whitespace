@@ -4,9 +4,10 @@
 Subcommands:
 
   probe EXE
-      Run the MCP server executable over stdio, perform initialize and
-      tools/list, and print the two results as JSON. Used directly for
-      the Windows smoke test in the AOT jobs.
+      Run the MCP server executable over stdio, perform initialize,
+      tools/list, and one whitespace_run call, and print the results
+      as JSON. Used directly for the Windows smoke test in the AOT
+      jobs.
 
   pack --tag vX.Y.Z --executables DIR --output DIR --mcpb PATH
        [--icon icon.png] [--license LICENSE]
@@ -38,6 +39,7 @@ otherwise ships the original icon (the mcpb validator then warns).
 import argparse
 import base64
 import hashlib
+import http.client
 import json
 import os
 import shutil
@@ -45,6 +47,8 @@ import struct
 import subprocess
 import sys
 import queue
+import re
+import time
 import tempfile
 import urllib.request
 import threading
@@ -177,22 +181,31 @@ def probe(exe, extra_requests=()):
                 )
             if "id" not in request:
                 continue
-            try:
-                line = stdout_lines.get(timeout=30)
-            except queue.Empty:
-                proc.kill()
-                fail(
-                    f"{exe} did not respond to {request['method']} within "
-                    f"30s; stderr: {stderr_lines}"
-                )
-            if not line:
-                fail(
-                    f"{exe} closed stdout waiting for {request['method']}; "
-                    f"stderr: {stderr_lines}"
-                )
-            response = json.loads(line)
-            if response.get("id") != request["id"]:
-                fail(f"unexpected response id for {request['method']}: {response}")
+            response = None
+            while response is None:
+                try:
+                    line = stdout_lines.get(timeout=30)
+                except queue.Empty:
+                    proc.kill()
+                    fail(
+                        f"{exe} did not respond to {request['method']} within "
+                        f"30s; stderr: {stderr_lines}"
+                    )
+                if not line:
+                    fail(
+                        f"{exe} closed stdout waiting for {request['method']}; "
+                        f"stderr: {stderr_lines}"
+                    )
+                candidate = json.loads(line)
+                if "id" not in candidate:
+                    # Server-initiated notification; not our response.
+                    continue
+                if candidate["id"] != request["id"]:
+                    fail(
+                        f"unexpected response id for {request['method']}: "
+                        f"{candidate}"
+                    )
+                response = candidate
             if "error" in response:
                 fail(f"{request['method']} returned an error: {response['error']}")
             if request["method"] in ("initialize", "tools/list"):
@@ -323,18 +336,53 @@ def run_checked(command, **kwargs):
     return result
 
 
+# STL program: push 'A' (65), output char, end.
+RUN_SMOKE_CALL = (
+    "tools/call",
+    {
+        "name": "whitespace_run",
+        "arguments": {"source": "SSSTSSSSSTLTLSSLLL", "format": "stl"},
+    },
+)
+
+
+def check_run_smoke(call):
+    structured = call.get("structuredContent") or {}
+    if structured.get("status") != "completed" or structured.get("outputText") != "A":
+        fail(f"whitespace_run smoke call failed: {json.dumps(call)[:500]}")
+
+
 def cmd_probe(args):
-    results = probe(args.exe)
+    # Include a whitespace_run call, not just initialize/tools/list, so
+    # the probe exercises tool execution and structured-output
+    # serialization on the probed platform (the Windows AOT binary,
+    # which the Linux publish job cannot run).
+    results = probe(args.exe, extra_requests=[RUN_SMOKE_CALL])
     check_server_identity(results, args.expect_version)
+    check_run_smoke(results["_extra"][0])
     print(json.dumps(results, ensure_ascii=False, indent=2))
     return 0
 
 
 def cmd_pack(args):
     tag = args.tag
-    if not tag.startswith("v") or len(tag) < 2:
+    if not re.fullmatch(r"v[0-9][^/\s]*", tag):
         fail(f"release tag must look like v<version>, got: {tag}")
     version = tag[1:]
+
+    # The pointer package ships Interpreter.Mcp/.mcp/server.json as-is,
+    # so a tag cut with a stale server.json would stage a wrong-version
+    # Registry entry to NuGet.org; fail before anything is published.
+    with open(args.server_json, encoding="utf-8") as f:
+        server = json.load(f)
+    server_versions = [server.get("version")] + [
+        package.get("version") for package in server.get("packages", [])
+    ]
+    if any(v != version for v in server_versions):
+        fail(
+            f"{args.server_json} versions {server_versions} do not match "
+            f"release tag {tag}"
+        )
 
     executables = {}
     for rid in RIDS:
@@ -372,14 +420,18 @@ def cmd_pack(args):
             with open(manifest_path, "w", encoding="utf-8") as f:
                 json.dump(manifest, f, ensure_ascii=False, indent=2)
                 f.write("\n")
-            run_checked([args.mcpb, "validate", manifest_path])
+            run_mcpb([args.mcpb, "validate", manifest_path])
             bundle = os.path.join(args.output, f"{TOOL}-{tag}-{rid}.mcpb")
             if os.path.exists(bundle):
                 os.remove(bundle)
-            run_checked([args.mcpb, "pack", stage, bundle])
+            run_mcpb([args.mcpb, "pack", stage, bundle])
             if not os.path.isfile(bundle) or os.path.getsize(bundle) == 0:
                 fail(f"mcpb pack did not produce {bundle}")
             fix_executable_bit(bundle, f"server/{exe_name}")
+            verify_bundle(bundle, exe_name)
+            # fix_executable_bit rewrites the archive; confirm mcpb.cli
+            # can still read the rewritten bundle.
+            run_mcpb([args.mcpb, "info", bundle])
             bundles.append(bundle)
 
     if len(bundles) != len(RIDS):
@@ -393,19 +445,49 @@ def cmd_pack(args):
     return 0
 
 
+def run_mcpb(command):
+    """Run the pinned mcpb.cli, which targets net8.0.
+
+    Release/CI jobs install .NET 10/11 only, so roll forward to the
+    installed major version instead of relying on every caller to set
+    DOTNET_ROLL_FORWARD.
+    """
+    env = dict(os.environ, DOTNET_ROLL_FORWARD="LatestMajor")
+    return run_checked(command, env=env)
+
+
+def verify_bundle(bundle, exe_name):
+    """Assert the bundle holds exactly the expected entries.
+
+    The entry point must carry the Unix executable bit (all RIDs, not
+    just the host one smoke-tested later), so a packaging change that
+    adds, drops, or de-permissions a file fails the release.
+    """
+    expected = {"manifest.json", f"server/{exe_name}", "icon.png", "LICENSE"}
+    with zipfile.ZipFile(bundle) as archive:
+        names = archive.namelist()
+        if set(names) != expected or len(names) != len(expected):
+            fail(f"{bundle}: contents {sorted(names)} != expected {sorted(expected)}")
+        entry_info = archive.getinfo(f"server/{exe_name}")
+        if not (entry_info.external_attr >> 16) & 0o111:
+            fail(f"entry point in {bundle} has no executable bit")
+
+
 def fix_executable_bit(bundle, entry_point):
     """Set the Unix executable bit on the entry point inside the bundle.
 
     mcpb.cli 0.3.5 pack stores every file as 0644, which would leave
     the server binary non-executable after unpacking on Linux/macOS.
-    Rewrite the zip with 0755 on the entry point; other entries keep
-    their attributes.
+    Rewrite the zip with 0755 on the entry point; other entries are
+    normalized to 0644 (directories 0755).
     """
     with zipfile.ZipFile(bundle) as archive:
         entries = [(info, archive.read(info.filename)) for info in archive.infolist()]
     if entry_point not in [info.filename for info, _ in entries]:
         fail(f"entry point {entry_point} missing from bundle {bundle}")
-    fd, rewritten = tempfile.mkstemp(suffix=".mcpb", dir=os.path.dirname(bundle))
+    fd, rewritten = tempfile.mkstemp(
+        suffix=".mcpb", dir=os.path.dirname(os.path.abspath(bundle))
+    )
     os.close(fd)
     try:
         with zipfile.ZipFile(rewritten, "w", zipfile.ZIP_DEFLATED) as archive:
@@ -445,24 +527,13 @@ def smoke_test_bundle(bundle, version):
         if not os.path.isfile(exe):
             fail(f"bundle entry point missing after unpack: {exe}")
         os.chmod(exe, 0o755)
-        # STL program: push 'A' (65), output char, end.
-        run_call = (
-            "tools/call",
-            {
-                "name": "whitespace_run",
-                "arguments": {"source": "SSSTSSSSSTLTLSSLLL", "format": "stl"},
-            },
-        )
-        actual = probe(exe, extra_requests=[run_call])
+        actual = probe(exe, extra_requests=[RUN_SMOKE_CALL])
         check_server_identity(actual, version)
         static = manifest["_meta"]["com.microsoft.windows"]["static_responses"]
         for method in ("initialize", "tools/list"):
             if actual[method] != static[method]:
                 fail(f"static {method} response does not match the actual result")
-        call = actual["_extra"][0]
-        structured = call.get("structuredContent") or {}
-        if structured.get("status") != "completed" or structured.get("outputText") != "A":
-            fail(f"whitespace_run smoke call failed: {json.dumps(call)[:500]}")
+        check_run_smoke(actual["_extra"][0])
     print(f"smoke test passed: {bundle}")
 
 
@@ -490,15 +561,37 @@ def cmd_registry_server_json(args):
             f"expected {args.version!r}"
         )
 
-    if any(
-        package.get("registryType") == "mcpb"
-        for package in server.get("packages", [])
-    ):
+    packages = server.get("packages", [])
+    if any(package.get("registryType") == "mcpb" for package in packages):
         fail(f"{args.server_json} already contains mcpb packages")
+    if not any(package.get("registryType") == "nuget" for package in packages):
+        fail(f"{args.server_json} has no nuget package to submit alongside")
     for rid in RIDS:
         url, path = assets[rid]
         if not os.path.isfile(path) or os.path.getsize(path) == 0:
             fail(f".mcpb asset for {rid} not found or empty: {path}")
+        if not url.startswith("https://"):
+            fail(f".mcpb asset URL for {rid} is not https: {url}")
+        # Attestation verification (in publish-mcp.yml) proves the file
+        # was built by release.yml, but not that it is this version's
+        # bundle for this RID; bind the manifest before hashing it into
+        # the Registry submission.
+        platform, exe_name = RIDS[rid]
+        try:
+            with zipfile.ZipFile(path) as archive:
+                manifest = json.loads(archive.read("manifest.json"))
+        except Exception as error:
+            fail(f".mcpb asset for {rid} has no readable manifest.json: {error}")
+        if manifest.get("name") != TOOL or manifest.get("version") != args.version:
+            fail(
+                f".mcpb asset for {rid} manifest is "
+                f"{manifest.get('name')!r} {manifest.get('version')!r}, "
+                f"expected {TOOL!r} {args.version!r}"
+            )
+        if manifest.get("compatibility", {}).get("platforms") != [platform]:
+            fail(f".mcpb asset for {rid} manifest platforms != [{platform!r}]")
+        if manifest.get("server", {}).get("entry_point") != f"server/{exe_name}":
+            fail(f".mcpb asset for {rid} manifest entry_point mismatch")
         digest = hashlib.sha256()
         with open(path, "rb") as f:
             for chunk in iter(lambda: f.read(1024 * 1024), b""):
@@ -533,7 +626,26 @@ def cmd_install_mcpb(args):
             f"{MCPB_CLI_VERSION}/mcpb.cli.{MCPB_CLI_VERSION}.nupkg"
         )
         print(f"downloading {url}", flush=True)
-        urllib.request.urlretrieve(url, package)
+        for attempt in range(1, 4):
+            try:
+                with urllib.request.urlopen(url, timeout=60) as response:
+                    # read() raises IncompleteRead on a truncated body;
+                    # copyfileobj would silently write a partial package
+                    # (caught later by the hash check, but not retried).
+                    data = response.read()
+                    length = response.headers.get("Content-Length")
+                    if length is not None and len(data) != int(length):
+                        raise OSError(
+                            f"truncated download: {len(data)} of {length} bytes"
+                        )
+                with open(package, "wb") as f:
+                    f.write(data)
+                break
+            except (OSError, http.client.HTTPException) as error:
+                if attempt == 3:
+                    raise
+                print(f"download attempt {attempt} failed ({error}); retrying")
+                time.sleep(5 * attempt)
         with open(package, "rb") as f:
             digest = base64.b64encode(hashlib.sha512(f.read()).digest()).decode()
         if digest != MCPB_CLI_SHA512:
@@ -586,6 +698,9 @@ def main():
     pack_parser.add_argument("--executables", required=True)
     pack_parser.add_argument("--output", required=True)
     pack_parser.add_argument("--mcpb", required=True, help="path to the mcpb CLI")
+    pack_parser.add_argument(
+        "--server-json", default="Interpreter.Mcp/.mcp/server.json"
+    )
     pack_parser.add_argument("--icon", default="icon.png")
     pack_parser.add_argument("--license", default="LICENSE")
     pack_parser.set_defaults(func=cmd_pack)

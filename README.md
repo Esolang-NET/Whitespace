@@ -33,7 +33,9 @@ Native AOT executable as the release assets. On a platform without a
 bundle, run the same server with `dnx dotnet-whitespace-mcp`
 (requires the .NET SDK) or install the `dotnet-whitespace-mcp`
 dotnet tool instead. The MCP Registry entry lists both the NuGet
-package and the bundles.
+package and the bundles. The bundles (and the executables inside
+them) are unsigned; each release asset carries a GitHub
+build-provenance attestation instead.
 
 ## Alphabets
 

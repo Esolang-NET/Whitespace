@@ -15,7 +15,9 @@ The format is based on Keep a Changelog.
   bundles. The MCP Registry entry published after NuGet promotion
   lists the bundles (`registryType: "mcpb"`, with the release asset
   URL and SHA-256) alongside the NuGet package; platforms without a
-  bundle keep using `dnx dotnet-whitespace-mcp`.
+  bundle keep using `dnx dotnet-whitespace-mcp`. The bundles are
+  unsigned and carry GitHub build-provenance attestations like the
+  other release assets.
 
 ### Fixed
 

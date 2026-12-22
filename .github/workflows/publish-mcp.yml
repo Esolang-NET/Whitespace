@@ -78,12 +78,12 @@ jobs:
           if ! gh release download "$tag" \
               --pattern 'dotnet-whitespace-mcp-*.mcpb' \
               --dir artifacts/mcpb; then
-            echo "::error::Could not download .mcpb assets from GitHub Release ${tag}. Publish the release (with .mcpb bundles) before running this workflow." >&2
+            echo "::error::Could not download .mcpb assets from GitHub Release ${tag}. Publish the release (with .mcpb bundles) before running this workflow."
             exit 1
           fi
           count=$(find artifacts/mcpb -name '*.mcpb' | wc -l)
           if [ "$count" -ne 4 ]; then
-            echo "::error::Expected 4 .mcpb assets on release ${tag}, found ${count}:" >&2
+            echo "::error::Expected 4 .mcpb assets on release ${tag}, found ${count}:"
             ls -l artifacts/mcpb >&2
             exit 1
           fi
@@ -91,7 +91,7 @@ jobs:
           for rid in win-x64 linux-x64 osx-x64 osx-arm64; do
             file="artifacts/mcpb/dotnet-whitespace-mcp-${tag}-${rid}.mcpb"
             if [ ! -s "$file" ]; then
-              echo "::error::Missing .mcpb asset for ${rid}: ${file} (release ${tag} predates .mcpb distribution?)" >&2
+              echo "::error::Missing .mcpb asset for ${rid}: ${file} (release ${tag} predates .mcpb distribution?)"
               exit 1
             fi
             # The hash published to the Registry must be the bundle the
