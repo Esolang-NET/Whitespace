@@ -76,6 +76,32 @@ unless `--input-closed` declares it complete. `--json` prints the MCP
 Exit codes: 0 completed/paused/output_limit, 3 waiting_input, 124 timeout,
 1 error.
 
+### state
+
+Decode a state token and write its contents as compact JSON (read-only
+inspection; the JSON cannot be turned back into a token):
+
+```bash
+dotnet-whitespace state <stateToken>
+dotnet-whitespace state <stateToken> program.ws
+dotnet-whitespace --syntax stl state <stateToken> --source SSSTLLLL
+```
+
+Keys are short and null/`false`/zero/empty collections are omitted, so an absent
+key reads as that default: `v` format version, `lg` language tag (4 =
+Whitespace), `sr` embedded source or `sh` hex source hash (hash-only
+token), `st` cumulative steps, `ic` input consumed, `cl` input closed, and
+`x` machine state (`pc` next instruction index, `s` data stack as decimal
+strings bottom first, `h` heap `[address, value]` decimal-string pairs,
+`cs` call stack return addresses, `li` last completed instruction index;
+`li` absent means none is recorded, and `li: 0` is written when present).
+The embedded source is always canonical S/T/L whatever alphabet the
+program was written in, so no syntax/alphabet field is carried and decoding
+needs no alphabet; `--syntax`/`--alphabet-*` only describe an optional
+verification source (path or `--source`), which must match the token by
+canonical form and is not echoed. A hash-only token decodes without a
+source, showing `sh`. Exit codes: 0 decoded, 1 error.
+
 ### convert
 
 Convert between alphabets at the token level (comments are dropped; the
@@ -93,6 +119,6 @@ The converted text is written exactly, without a trailing newline.
 
 ## See also
 
-- `dotnet-whitespace-mcp`: the MCP server exposing `whitespace_run` and
-  `whitespace_step` with the same semantics and interchangeable state
-  tokens.
+- `dotnet-whitespace-mcp`: the MCP server exposing `whitespace_run`,
+  `whitespace_step`, and `whitespace_state` with the same semantics and
+  interchangeable state tokens.

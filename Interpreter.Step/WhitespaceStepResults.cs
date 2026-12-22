@@ -1,3 +1,4 @@
+using Esolang.Whitespace.Processor;
 using System.ComponentModel;
 using System.Text.Json.Serialization;
 
@@ -176,3 +177,24 @@ public sealed record WhitespaceStepResult(
     [property: JsonPropertyName("stateTokenUnavailableReason")]
     [property: Description("Why no stateToken was issued for a resumable stop, or null.")]
     string? StateTokenUnavailableReason);
+
+/// <summary>
+/// Structured result of decoding a state token into its read-only
+/// JSON form (<c>whitespace_state</c> / CLI <c>state</c>).
+/// </summary>
+/// <param name="Status">ok, invalid_request, or parse_error.</param>
+/// <param name="Error">Error detail, or null when status is ok.</param>
+/// <param name="State">
+/// Decoded state JSON document (compact short keys, omitted
+/// defaults), or null when decoding failed.
+/// </param>
+public sealed record WhitespaceStateResult(
+    [property: JsonPropertyName("status")]
+    [property: Description("Outcome: ok, invalid_request, or parse_error. Always check this field; outcomes do not set the MCP isError flag.")]
+    string Status,
+    [property: JsonPropertyName("error")]
+    [property: Description("Error detail, or null when status is ok.")]
+    string? Error,
+    [property: JsonPropertyName("state")]
+    [property: Description("Decoded state token as a compact JSON document: v (format version), lg (language tag, 4 for Whitespace), sr (embedded canonical S/T/L source) or sh (hex source hash), st (steps), ic (input consumed), cl (input closed), x (machine state: pc, s stack, h heap pairs, cs call stack, li last instruction index; li absent means none is recorded, and li 0 is written when present). Null, false, zero, and empty collections are omitted, so an absent key reads as that default. Read-only inspection form; it cannot be turned back into a token.")]
+    WhitespaceStateJsonDocument? State);

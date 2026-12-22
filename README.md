@@ -21,7 +21,7 @@ execution, and resumable state tokens.
 | `Esolang.Whitespace.Processor` | Execution engine with step events and state tokens |
 | `Esolang.Whitespace.Generator` | Roslyn source generator (goto-flat C# methods) |
 | `dotnet-whitespace` | Command-line interpreter (dotnet tool) |
-| `dotnet-whitespace-mcp` | MCP server: `whitespace_run`, `whitespace_step` |
+| `dotnet-whitespace-mcp` | MCP server: `whitespace_run`, `whitespace_step`, `whitespace_state` |
 
 ## MCP bundles (.mcpb)
 
@@ -75,6 +75,42 @@ completion. Stack underflow, invalid `copy`/`slide`, division or
 modulo by zero, and `return` with an empty call stack are runtime
 errors. The call stack lives on the heap, so recursion depth is not
 limited by the C# stack.
+
+## State token JSON
+
+A state token can be decoded without executing anything: the CLI
+`state` subcommand (`dotnet-whitespace state <stateToken>`) writes the
+token's contents as compact JSON, and the MCP `whitespace_state` tool
+returns the same document in its result's `state` field. Keys are short
+and defaults are omitted to keep the document small:
+
+| Key | Meaning |
+| --- | --- |
+| `v` | format version (1) |
+| `lg` | language tag (4 = Whitespace) |
+| `sr` | embedded source, always canonical visible S/T/L |
+| `sh` | hex source hash (hash-only token, instead of `sr`) |
+| `st` | cumulative completed steps |
+| `ic` | cumulative input characters consumed |
+| `cl` | input declared complete (`true` only) |
+| `x` | machine state (below) |
+| `x.pc` | next instruction index |
+| `x.s` | data stack, decimal strings, bottom first |
+| `x.h` | heap `[address, value]` decimal-string pairs, address ascending |
+| `x.cs` | call stack return addresses, bottom first |
+| `x.li` | last completed instruction index |
+
+Null, `false`, zero, and empty collections are omitted, so an absent key
+reads as that default (`x.li` absent means none is recorded; `x.li: 0`
+is written when present). Stack and heap integers are decimal strings
+(arbitrary precision). There is no syntax/alphabet field: the embedded
+source is always canonical S/T/L whatever alphabet the program was written
+in, so decoding never needs an alphabet. An optional source supplied for
+verification (CLI path/`--source` with `--syntax`/`--alphabet-*`, MCP
+`source` with `format`/`alphabet`) is checked by canonical form in any
+alphabet and is not echoed — a hash-only token still reports `sh`, not
+`sr`. A hash-only token also decodes without any supplied source. The JSON
+is read-only inspection output; it cannot be turned back into a token.
 
 ## See also
 

@@ -7,13 +7,13 @@ namespace Esolang.Whitespace.Interpreter.Mcp.Tests;
 
 /// <summary>
 /// The MCP server loop over pipe transports: initialize, tools/list,
-/// and tools/call for both tools, exactly as a client drives the
+/// and tools/call for all tools, exactly as a client drives the
 /// stdio server (whose entry point itself cannot run in-process).
 /// </summary>
 public sealed class McpServerTransportTests
 {
     [Test]
-    public async Task CreateOptions_RegistersBothTools()
+    public async Task CreateOptions_RegistersAllTools()
     {
         var options = WhitespaceMcpServer.CreateOptions();
         await Assert.That(options.ServerInfo!.Name)
@@ -25,7 +25,7 @@ public sealed class McpServerTransportTests
         var names = options.ToolCollection!
             .Select(static tool => tool.ProtocolTool.Name).ToArray();
         await Assert.That(names).IsEquivalentTo(
-            ["whitespace_run", "whitespace_step"]);
+            ["whitespace_run", "whitespace_step", "whitespace_state"]);
     }
 
     [Test]
@@ -91,7 +91,34 @@ public sealed class McpServerTransportTests
             .Select(static tool => tool.GetProperty("name").GetString()!)
             .ToArray();
         await Assert.That(toolNames).IsEquivalentTo(
-            ["whitespace_run", "whitespace_step"]);
+            ["whitespace_run", "whitespace_step", "whitespace_state"]);
+
+        // whitespace_state omits default-valued keys, so its output
+        // schema must require only the always-written keys; a
+        // required omittable key would make structuredContent
+        // violate its own schema for strict clients.
+        var stateTool = tools.EnumerateArray().Single(
+            static tool => tool.GetProperty("name").GetString()
+                == "whitespace_state");
+        var annotations = stateTool.GetProperty("annotations");
+        await Assert.That(annotations.GetProperty("readOnlyHint")
+            .GetBoolean()).IsTrue();
+        await Assert.That(annotations.GetProperty("destructiveHint")
+            .GetBoolean()).IsFalse();
+        await Assert.That(stateTool.GetProperty("inputSchema")
+            .GetProperty("required").EnumerateArray()
+            .Select(static e => e.GetString()!).ToArray())
+            .IsEquivalentTo(["state"]);
+        var stateSchema = stateTool.GetProperty("outputSchema")
+            .GetProperty("properties").GetProperty("state");
+        await Assert.That(stateSchema.GetProperty("required")
+            .EnumerateArray().Select(static e => e.GetString()!).ToArray())
+            .IsEquivalentTo(["v", "lg", "x"]);
+        var xSchema = stateSchema.GetProperty("properties")
+            .GetProperty("x");
+        await Assert.That(
+            !xSchema.TryGetProperty("required", out var xRequired)
+            || xRequired.GetArrayLength() == 0).IsTrue();
 
         var run = await RequestAsync(3, "tools/call",
             $$$"""{"name":"whitespace_run","arguments":{"source":"{{{Ws.PrintA}}}","format":"stl"}}""");
@@ -114,6 +141,28 @@ public sealed class McpServerTransportTests
             .IsEqualTo("paused");
         await Assert.That(stepStructured.GetProperty("stateToken").GetString())
             .IsNotNull();
+
+        // whitespace_state decodes the step token without executing:
+        // short keys, omitted defaults, canonical S/T/L source.
+        var stepToken = stepStructured.GetProperty("stateToken").GetString()!;
+        var state = await RequestAsync(6, "tools/call",
+            $$$"""{"name":"whitespace_state","arguments":{"state":"{{{stepToken}}}"}}""");
+        var stateStructured = state.GetProperty("result")
+            .GetProperty("structuredContent");
+        await Assert.That(stateStructured.GetProperty("status").GetString())
+            .IsEqualTo("ok");
+        var document = stateStructured.GetProperty("state");
+        await Assert.That(document.GetProperty("v").GetInt32()).IsEqualTo(1);
+        await Assert.That(document.GetProperty("lg").GetInt32()).IsEqualTo(4);
+        await Assert.That(document.GetProperty("sr").GetString())
+            .IsEqualTo(Ws.PrintA);
+        await Assert.That(document.GetProperty("st").GetInt64()).IsEqualTo(1);
+        await Assert.That(document.TryGetProperty("ic", out _)).IsFalse();
+        await Assert.That(document.TryGetProperty("cl", out _)).IsFalse();
+        var x = document.GetProperty("x");
+        await Assert.That(x.GetProperty("pc").GetInt32()).IsEqualTo(1);
+        await Assert.That(x.GetProperty("s")[0].GetString()).IsEqualTo("65");
+        await Assert.That(x.GetProperty("li").GetInt32()).IsEqualTo(0);
 
         // Custom alphabet arguments deserialize through the tool schema.
         var customSource = Ws.PrintA
