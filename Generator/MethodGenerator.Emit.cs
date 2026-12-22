@@ -178,8 +178,7 @@ public sealed partial class MethodGenerator
         // implementation declaration, or the token from
         // GetAsyncEnumerator is silently unconsumed (CS8425).
         if (binding is { IsAsyncEnumerable: true } value
-            && value.CancellationTokenName is not null
-            && parameter.Name == value.CancellationTokenName
+            && Utils.MatchesBinderName(parameter.Name, value.CancellationTokenName)
             && !parameter.GetAttributes().Any(static attribute =>
                 attribute.AttributeClass is { Name: "EnumeratorCancellationAttribute", ContainingNamespace.Name: "CompilerServices" }))
         {
@@ -419,7 +418,11 @@ public sealed partial class MethodGenerator
                 Line($"{RuntimeType}.LogInstruction({logger}, {index}, \"{instruction.CommandName}\", {localPrefix}__wsStack.Count);");
             }
             if (binding.CancellationTokenName is not null)
-                Line($"{binding.CancellationTokenName}.ThrowIfCancellationRequested();");
+                // Escape at emission too: idempotent for the
+                // escaped form the binder will return, and fixes
+                // the raw form it returns today for a
+                // keyword-named token.
+                Line($"{Utils.EscapeIdentifier(binding.CancellationTokenName)}.ThrowIfCancellationRequested();");
 
             var next = Label(index + 1);
             switch (instruction.Kind)

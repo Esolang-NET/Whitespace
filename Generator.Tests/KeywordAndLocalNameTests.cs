@@ -299,4 +299,42 @@ public sealed class KeywordAndLocalNameTests
         await Assert.That(generated).Contains("var __wsStack =");
         await Assert.That(generated).DoesNotContain("__ws___wsStack");
     }
+
+    // The shared binder returns the raw token name in Abstractions
+    // 4.1.1 and the escaped form (@event) for keyword names from
+    // the next release; the [EnumeratorCancellation] placement must
+    // match either form or the token from GetAsyncEnumerator is
+    // silently unconsumed (CS8425).
+    [Test]
+    public async Task KeywordCancellationToken_AsyncEnumerable_GetsEnumeratorCancellation()
+    {
+        var (output, _, generated) = GeneratorHarness.Run($$"""
+            {{GeneratorHarness.Header}}
+            namespace Demo;
+            public static partial class Sample
+            {
+                [GenerateWhitespaceMethod("{{GeneratorHarness.PrintA}}")]
+                public static partial IAsyncEnumerable<byte> Stream(CancellationToken @event);
+            }
+            """);
+        await Assert.That(generated)
+            .Contains("[global::System.Runtime.CompilerServices.EnumeratorCancellation]");
+        await Assert.That(output.GetDiagnostics()
+            .Where(static d => d.Id == "CS8425")).IsEmpty();
+        await Assert.That(output.GetDiagnostics()
+            .Where(static d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
+    }
+
+    [Test]
+    public async Task MatchesBinderName_AcceptsRawAndEscapedForms()
+    {
+        await Assert.That(Utils.MatchesBinderName("event", "event")).IsTrue();
+        await Assert.That(Utils.MatchesBinderName("event", "@event")).IsTrue();
+        await Assert.That(Utils.MatchesBinderName("record", "@record")).IsTrue();
+        await Assert.That(Utils.MatchesBinderName("token", "token")).IsTrue();
+        await Assert.That(Utils.MatchesBinderName("token", "@token")).IsTrue();
+        await Assert.That(Utils.MatchesBinderName("token", "@@token")).IsFalse();
+        await Assert.That(Utils.MatchesBinderName("event", "object")).IsFalse();
+        await Assert.That(Utils.MatchesBinderName("event", null)).IsFalse();
+    }
 }
