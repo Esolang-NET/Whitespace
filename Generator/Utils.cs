@@ -27,7 +27,7 @@ public static class Utils
     /// parameter whose raw symbol name is
     /// <paramref name="parameterName"/>. The binder returns the raw
     /// name in Abstractions 4.1.1 and the escaped form
-    /// (<c>@event</c>) for keyword names from the next release, so
+    /// (<c>@event</c>) for keyword names from 4.1.2, so
     /// both forms must match. The escaped form is accepted for any
     /// name, not only names this generator considers keywords:
     /// <c>token</c> and <c>@token</c> are the same identifier, and

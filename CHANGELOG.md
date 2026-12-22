@@ -6,6 +6,17 @@ The format is based on Keep a Changelog.
 
 ## [Unreleased]
 
+## [4.1.2] - 2026-12-22
+
+### Changed
+
+- Version set to `4.1.2`, aligned with the shared Abstractions
+  4.1.2 release. The `Esolang.Generator.Abstractions`,
+  `Esolang.Interpreter.Abstractions`, and
+  `Esolang.Processor.Abstractions` dependencies are updated to
+  `4.1.2`, which escapes keyword names in binder expressions and
+  fixes logger auto-detection accessibility.
+
 ### Added
 
 - `.mcpb` MCP bundles: each GitHub Release now also ships
@@ -78,6 +89,7 @@ Initial Whitespace implementation, aligned with the Esolang-NET
   linked the reference implementation from the Semantics section,
   matching the sibling language repositories.
 
-[Unreleased]: https://github.com/Esolang-NET/Whitespace/compare/v4.1.1...HEAD
+[Unreleased]: https://github.com/Esolang-NET/Whitespace/compare/v4.1.2...HEAD
+[4.1.2]: https://github.com/Esolang-NET/Whitespace/compare/v4.1.1...v4.1.2
 [4.1.1]: https://github.com/Esolang-NET/Whitespace/compare/v4.1.0...v4.1.1
 [4.1.0]: https://github.com/Esolang-NET/Whitespace/tree/v4.1.0
