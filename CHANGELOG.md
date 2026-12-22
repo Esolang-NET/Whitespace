@@ -8,6 +8,26 @@ The format is based on Keep a Changelog.
 
 ### Added
 
+- `Esolang.Whitespace.Parser`: `ReadOnlySpan<char>` overloads of
+  `WhitespaceParser.Parse`, `TryParse`, and `Convert`, so a slice of
+  a larger buffer parses or converts without first copying it into a
+  new string; positions are relative to the slice. The
+  netstandard2.0 build now references `System.Memory` 4.6.3 for the
+  span types (in-box on netstandard2.1 and later, so only the
+  netstandard2.0 dependency group gains it). One source-level
+  caveat: a bare `null` literal is now ambiguous between the
+  `string` and `ReadOnlySpan<char>` overloads and no longer
+  compiles; cast it, as in `Parse((string)null)`. Passing a `string`
+  variable, a `char[]`, or a `Span<char>` is unaffected.
+
+- `Esolang.Whitespace.Generator`: the `WhitespaceProgram` item's
+  standard `Link` metadata is now honored as the logical path
+  `SourcePath` is matched against when `WhitespaceLogicalPath` is
+  not set. The build targets also register the `.ws` items as IDE
+  up-to-date-check inputs, register the intermediate copies for
+  `Clean`, overwrite read-only intermediate copies, and create each
+  destination directory explicitly.
+
 - Read-only state token JSON: the CLI gains a `state` subcommand
   (`dotnet-whitespace state <stateToken>`) and the MCP server a
   `whitespace_state` tool, both decoding a state token into a

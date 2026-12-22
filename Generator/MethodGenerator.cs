@@ -209,7 +209,17 @@ public sealed partial class MethodGenerator : IIncrementalGenerator
                         /// with inline source.
                         /// </summary>
                         public string? SourcePath;
-                        /// <summary>Predefined alphabet for the source. Cannot be combined with custom tokens.</summary>
+                        /// <summary>
+                        /// Predefined alphabet for the source. Cannot be
+                        /// combined with custom tokens. When neither
+                        /// <see cref="Syntax"/> nor custom tokens are
+                        /// specified here, the specification is inherited
+                        /// from a <see cref="WhitespaceDefaultsAttribute"/>
+                        /// on the containing type (innermost first) or the
+                        /// assembly; when no scope specifies one, the
+                        /// built-in default applies (Stl for inline
+                        /// source, Raw for <c>.ws</c> files).
+                        /// </summary>
                         public {{SyntaxEnumName}} Syntax;
                         /// <summary>Custom token standing for Space. Specify together with <see cref="Tab"/> and <see cref="Linefeed"/>.</summary>
                         public string? Space;
@@ -237,7 +247,16 @@ public sealed partial class MethodGenerator : IIncrementalGenerator
                     {
                         /// <summary>Declares shared alphabet defaults.</summary>
                         internal {{DefaultsAttributeName}}() { }
-                        /// <summary>Predefined alphabet. Cannot be combined with custom tokens.</summary>
+                        /// <summary>
+                        /// Predefined alphabet. Cannot be combined with
+                        /// custom tokens. A scope that carries this
+                        /// attribute must specify <see cref="Syntax"/> or
+                        /// all three custom tokens; specifying neither is
+                        /// an error rather than falling through to an
+                        /// outer scope. The built-in default (Stl for
+                        /// inline source, Raw for <c>.ws</c> files) applies
+                        /// only when no scope specifies an alphabet.
+                        /// </summary>
                         public {{SyntaxEnumName}} Syntax;
                         /// <summary>Custom token standing for Space. Specify together with <see cref="Tab"/> and <see cref="Linefeed"/>.</summary>
                         public string? Space;

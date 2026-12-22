@@ -11,4 +11,9 @@ Source may use the Raw, Stl (`S`/`T`/`L`), or Symbols
 distinct non-empty strings (multi-character tokens allowed,
 longest-match tokenization). Non-token characters are comments.
 `WhitespaceParser.Format` and `Convert` write programs back in any
-alphabet; the canonical form is STL.
+alphabet; the canonical form is STL. `Parse`, `TryParse`, and
+`Convert` also accept `ReadOnlySpan<char>` source, so a slice of a
+larger buffer parses without copying it into a new string first
+(positions are relative to the slice). Note that a bare `null`
+literal is ambiguous between the `string` and
+`ReadOnlySpan<char>` overloads; cast it, as in `(string)null`.

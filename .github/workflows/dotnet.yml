@@ -123,6 +123,8 @@ jobs:
           # explicitly here (and per-OS in the release workflow).
           dotnet pack Interpreter/Esolang.Whitespace.Interpreter.csproj -r "$rid" -o .artifacts/tool-e2e
           dotnet pack Interpreter/Esolang.Whitespace.Interpreter.csproj -o .artifacts/tool-e2e
+          # The RID-specific pack must keep producing a symbol package.
+          ls .artifacts/tool-e2e/dotnet-whitespace."$rid".*.snupkg
 
           # The pointer package is dotnet-whitespace.<version>.nupkg; the RID
           # package is dotnet-whitespace.<rid>.<version>.nupkg.
@@ -259,6 +261,16 @@ jobs:
           unzip -l "$mcp_pointer" | grep -F ".mcp/server.json"
           unzip -p "$mcp_pointer" "tools/any/any/DotnetToolSettings.xml" | grep -F "dotnet-whitespace-mcp.linux-x64"
           unzip -p "$mcp_pointer" "*.nuspec" | grep -F "McpServer"
+          # Symbol packages must keep being produced for the library
+          # packages. (The Generator analyzer package sets
+          # IncludeSymbols=false and the RID-less tool pointer
+          # packages packed above have no implementation files, so
+          # neither intentionally has a snupkg; the RID/any tool
+          # snupkgs are asserted in the AOT workflow, where those
+          # packs happen.)
+          for pkg in Esolang.Whitespace.Parser Esolang.Whitespace.Processor; do
+            ls artifacts/"$pkg".*.snupkg
+          done
 
       - uses: actions/upload-artifact@v7
         if: ${{ matrix.os == 'ubuntu-latest' }}

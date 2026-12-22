@@ -8,6 +8,11 @@ whose programs consist only of space, tab, and linefeed characters.
 > This is **not** a whitespace formatting, trimming, or linting tool.
 > It runs programs written in the Whitespace programming language.
 
+> **Version note:** This README describes **4.1.2**. The state-token
+> JSON inspection (`state` subcommand / `whitespace_state` tool),
+> `string?` Generator input, and the `ReadOnlySpan<char>` parser
+> overloads were added after 4.1.2 and are not yet released.
+
 Part of [Esolang-NET](https://github.com/Esolang-NET), alongside
 Brainfuck, Piet, and Funge implementations sharing the same
 architecture: Parser / Processor / Generator / CLI / MCP, step
@@ -43,9 +48,12 @@ A program's identity is its token sequence, not its spelling.
 Source can be written in any alphabet — three tokens standing for
 Space, Tab, and Linefeed — and is normalized at the parse boundary:
 
-- **Raw**: `" "`, `"\t"`, `"\n"` — the language itself (`.ws` files).
-- **Stl**: `"S"`, `"T"`, `"L"` — visible notation (generator default,
-  canonical form embedded in state tokens).
+- **Raw**: `" "`, `"\t"`, `"\n"` — the language itself. This is the
+  default for `.ws` files in the generator and for the Parser, CLI,
+  and MCP surfaces when no alphabet is selected.
+- **Stl**: `"S"`, `"T"`, `"L"` — visible notation. This is the
+  generator default for inline source only (not for `.ws` files),
+  and the canonical form embedded in state tokens.
 - **Symbols**: `␣`, `⇥`, `⏎` (U+2423, U+21E5, U+23CE).
 - **Custom**: any three distinct non-empty strings, including
   multi-character tokens such as `[S]` / `[T]` / `[L]`;

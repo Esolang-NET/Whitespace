@@ -109,11 +109,26 @@ static class WhitespaceStepEngine
     sealed class TimeoutScope : IDisposable
     {
         readonly CancellationTokenSource? timeoutSource;
+        readonly CancellationToken injectedTimeoutToken;
         readonly CancellationTokenSource linked;
 
-        TimeoutScope(int? timeoutMs, CancellationToken cancellationToken)
+        TimeoutScope(
+            int? timeoutMs,
+            CancellationToken cancellationToken,
+            CancellationToken timeoutToken)
         {
-            if (timeoutMs is { } ms)
+            // An injected timeout token replaces the CancelAfter
+            // timer: tests pass an already-cancelled token so the
+            // resolution-timeout path is exercised deterministically
+            // instead of racing a 1 ms timer against a huge parse.
+            // The caller keeps ownership of the injected token's
+            // source; timeoutMs then only supplies the message.
+            if (timeoutToken.CanBeCanceled)
+            {
+                injectedTimeoutToken = timeoutToken;
+                linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeoutToken);
+            }
+            else if (timeoutMs is { } ms)
             {
                 timeoutSource = new CancellationTokenSource();
                 timeoutSource.CancelAfter(ms);
@@ -126,10 +141,14 @@ static class WhitespaceStepEngine
         }
 
         public CancellationToken Token => linked.Token;
-        public CancellationToken TimeoutToken => timeoutSource?.Token ?? CancellationToken.None;
+        public CancellationToken TimeoutToken
+            => timeoutSource?.Token ?? injectedTimeoutToken;
 
-        public static TimeoutScope Start(int? timeoutMs, CancellationToken cancellationToken)
-            => new(timeoutMs, cancellationToken);
+        public static TimeoutScope Start(
+            int? timeoutMs,
+            CancellationToken cancellationToken,
+            CancellationToken timeoutToken = default)
+            => new(timeoutMs, cancellationToken, timeoutToken);
 
         public void Dispose()
         {
@@ -148,14 +167,15 @@ static class WhitespaceStepEngine
         string? state,
         bool? includeStateSource,
         WhitespaceProcessorOptions? options,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        CancellationToken timeoutToken = default)
     {
         if (ValidateCommon(input, timeoutMs, maxOutputBytes) is { } invalid)
             return InvalidRun(invalid);
         if (maxSteps is < 0)
             return InvalidRun("maxSteps must not be negative.");
 
-        using var scope = TimeoutScope.Start(timeoutMs, cancellationToken);
+        using var scope = TimeoutScope.Start(timeoutMs, cancellationToken, timeoutToken);
         Resolved resolved;
         try
         {
@@ -191,7 +211,8 @@ static class WhitespaceStepEngine
         string? state,
         bool? includeStateSource,
         WhitespaceProcessorOptions? options,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        CancellationToken timeoutToken = default)
     {
         var requested = state is null
             ? steps ?? DefaultSteps
@@ -205,7 +226,7 @@ static class WhitespaceStepEngine
         if (state is not null && steps is not null)
             return InvalidStep("steps and state are mutually exclusive; use advanceSteps when resuming.", requested);
 
-        using var scope = TimeoutScope.Start(timeoutMs, cancellationToken);
+        using var scope = TimeoutScope.Start(timeoutMs, cancellationToken, timeoutToken);
         Resolved resolved;
         try
         {

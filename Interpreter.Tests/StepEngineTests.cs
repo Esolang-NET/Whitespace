@@ -21,11 +21,12 @@ public sealed class StepEngineTests
         long? maxOutputBytes = null,
         string? state = null,
         bool? includeStateSource = null,
-        CancellationToken cancellationToken = default) =>
+        CancellationToken cancellationToken = default,
+        CancellationToken timeoutToken = default) =>
         WhitespaceStepEngine.RunAsync(
             source, WhitespaceAlphabet.Stl, input, maxSteps, timeoutMs,
             maxOutputBytes, state, includeStateSource, options: null,
-            cancellationToken);
+            cancellationToken, timeoutToken);
 
     static Task<WhitespaceStepResult> StepAsync(
         string? source = null,
@@ -37,11 +38,13 @@ public sealed class StepEngineTests
         long? maxOutputBytes = null,
         string? state = null,
         bool? includeStateSource = null,
-        CancellationToken cancellationToken = default) =>
+        CancellationToken cancellationToken = default,
+        CancellationToken timeoutToken = default) =>
         WhitespaceStepEngine.StepAsync(
             source, WhitespaceAlphabet.Stl, input, steps, advanceSteps,
             inputClosed, timeoutMs, maxOutputBytes, state,
-            includeStateSource, options: null, cancellationToken);
+            includeStateSource, options: null, cancellationToken,
+            timeoutToken);
 
     [Test]
     public async Task SaturatingAdd_ClampsAtMaxValue()
@@ -275,19 +278,33 @@ public sealed class StepEngineTests
     [Test]
     public async Task Timeout_DuringResolutionAndExecution()
     {
-        // A huge comment prefix makes parsing outlast a 1 ms timeout,
-        // so the timeout is reported from source resolution.
-        var hugeComment = new string('x', 20_000_000) + Ws.PrintA;
-        var step = await StepAsync(hugeComment, steps: 10, timeoutMs: 1);
+        // Resolution timeout, deterministically: an already-cancelled
+        // timeout token is injected, so the timeout is reported from
+        // source resolution (0 steps, no state token) without racing
+        // a 1 ms timer against a huge parse. timeoutMs only supplies
+        // the message.
+        using var timeoutSource = new CancellationTokenSource();
+        timeoutSource.Cancel();
+        var step = await StepAsync(
+            Ws.PrintA, steps: 10, timeoutMs: 1,
+            timeoutToken: timeoutSource.Token);
         await Assert.That(step.Status).IsEqualTo("timeout");
         await Assert.That(step.Steps).IsEqualTo(0);
         await Assert.That(step.Error).Contains("timed out after 1 ms");
+        await Assert.That(step.StateToken).IsNull();
 
-        var run = await RunAsync(hugeComment, timeoutMs: 1);
+        var run = await RunAsync(
+            Ws.PrintA, timeoutMs: 1, timeoutToken: timeoutSource.Token);
         await Assert.That(run.Status).IsEqualTo("timeout");
         await Assert.That(run.Steps).IsEqualTo(0);
+        await Assert.That(run.StateToken).IsNull();
 
         // Execution timeouts carry a resumable token in both forms.
+        // These keep a real timer, but the outcome is not a race:
+        // the loop never terminates and the step budget is
+        // unreachable, so the only way out is the timeout firing;
+        // 50 ms merely bounds how long the test waits, and gives
+        // source resolution ample time to finish first.
         var runLoop = await RunAsync(
             Ws.Loop, maxSteps: long.MaxValue, timeoutMs: 50);
         await Assert.That(runLoop.Status).IsEqualTo("timeout");
