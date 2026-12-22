@@ -41,7 +41,7 @@ jobs:
           matched=false
           while IFS= read -r file; do
             case "$file" in
-              Interpreter/*|Interpreter.Step/*|Interpreter.Mcp/*|Processor/*|Parser/*|share/*|Directory.Build.props|Directory.Build.targets|global.json|.github/workflows/aot.yml)
+              Interpreter/*|Interpreter.Step/*|Interpreter.Mcp/*|Processor/*|Parser/*|share/*|Directory.Build.props|Directory.Build.targets|global.json|.github/workflows/aot.yml|.github/workflows/release.yml|.github/workflows/publish-mcp.yml|.github/scripts/*)
                 echo "Matched: $file"
                 matched=true
                 break
@@ -103,6 +103,29 @@ jobs:
         run: |
           dotnet pack ${{ env.PROJECT_PATH }} -r ${{ matrix.rid }} -c Release -o artifacts/
           dotnet pack Interpreter.Mcp/Esolang.Whitespace.Interpreter.Mcp.csproj -r ${{ matrix.rid }} -c Release -o artifacts/
+
+      # The release publish job runs on Linux, so it cannot execute the
+      # win-x64 binary that goes into the Windows .mcpb bundle.
+      # Smoke-test that exact executable here instead: initialize +
+      # tools/list over stdio, with serverInfo and tool names checked
+      # by the script. (Same step as in release.yml's build-aot job,
+      # where it runs again on the release build.)
+      - name: Smoke test MCP executable (Windows)
+        if: matrix.rid == 'win-x64'
+        shell: bash
+        run: |
+          set -euo pipefail
+          stage="$(mktemp -d)"
+          python - "$stage" <<'PY'
+          import glob, sys, zipfile
+          packages = glob.glob("artifacts/dotnet-whitespace-mcp.win-x64.*.nupkg")
+          assert len(packages) == 1, packages
+          with zipfile.ZipFile(packages[0]) as archive:
+              data = archive.read("tools/any/win-x64/dotnet-whitespace-mcp.exe")
+          with open(sys.argv[1] + "/dotnet-whitespace-mcp.exe", "wb") as f:
+              f.write(data)
+          PY
+          python .github/scripts/mcpb.py probe "$stage/dotnet-whitespace-mcp.exe"
 
       - name: Upload Artifact (CI)
         uses: actions/upload-artifact@v7

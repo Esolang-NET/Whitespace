@@ -23,6 +23,18 @@ execution, and resumable state tokens.
 | `dotnet-whitespace` | Command-line interpreter (dotnet tool) |
 | `dotnet-whitespace-mcp` | MCP server: `whitespace_run`, `whitespace_step` |
 
+## MCP bundles (.mcpb)
+
+Each GitHub Release also ships MCP bundles
+(`dotnet-whitespace-mcp-v<version>-<rid>.mcpb`) for win-x64,
+linux-x64, osx-x64, and osx-arm64, for MCP clients that install
+servers from `.mcpb` bundles. A bundle wraps the same standalone
+Native AOT executable as the release assets. On a platform without a
+bundle, run the same server with `dnx dotnet-whitespace-mcp`
+(requires the .NET SDK) or install the `dotnet-whitespace-mcp`
+dotnet tool instead. The MCP Registry entry lists both the NuGet
+package and the bundles.
+
 ## Alphabets
 
 A program's identity is its token sequence, not its spelling.

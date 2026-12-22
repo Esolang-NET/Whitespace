@@ -6,6 +6,17 @@ The format is based on Keep a Changelog.
 
 ## [Unreleased]
 
+### Added
+
+- `.mcpb` MCP bundles: each GitHub Release now also ships
+  `dotnet-whitespace-mcp-v<version>-<rid>.mcpb` for win-x64,
+  linux-x64, osx-x64, and osx-arm64, wrapping the standalone Native
+  AOT MCP executable for MCP clients that install servers from
+  bundles. The MCP Registry entry published after NuGet promotion
+  lists the bundles (`registryType: "mcpb"`, with the release asset
+  URL and SHA-256) alongside the NuGet package; platforms without a
+  bundle keep using `dnx dotnet-whitespace-mcp`.
+
 ### Fixed
 
 - `Esolang.Whitespace.Generator`: keyword-named methods, parameters, and containing types (for example `partial class @class` with `partial string @event(string @class)`) now compile in both the success path and the throwing error stub; the generated declaration escapes keyword and contextual-keyword identifiers instead of emitting the bare keyword. Generated local and label names no longer collide with user names in scope: when a parameter, a method type parameter, or a containing-type member already uses a generated name (for example a `string __wsStack` input parameter or a `<__wsHeap>` type parameter), every generated local and label is prefixed until it is unique, instead of failing with CS0136/CS0412 or shadowing the member. The `[EnumeratorCancellation]` placement for `IAsyncEnumerable<byte>` methods now matches the shared binder's cancellation-token name in both its raw and escaped (`@event`) forms, so a keyword-named token keeps the attribute when Abstractions starts returning escaped names; token references in the generated body are likewise escaped at emission, which is idempotent for the escaped form.
