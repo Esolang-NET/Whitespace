@@ -40,7 +40,7 @@ static class WhitespaceStateEngine
         return WhitespaceStateJson.TryDecode(
                 state, canonical, out var document, out var error,
                 cancellationToken: cancellationToken)
-            ? new WhitespaceStateResult("ok", null, document)
+            ? new WhitespaceStateResult("completed", null, document)
             : InvalidState(error);
     }
 }

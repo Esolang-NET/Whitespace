@@ -49,7 +49,10 @@ The format is based on Keep a Changelog.
   verification, which is checked by canonical form and not echoed.
   A hash-only token decodes without a supplied source, reporting
   the hex source hash (`sh`). The JSON form is inspection output
-  only and cannot be turned back into a token.
+  only and cannot be turned back into a token. The MCP result's
+  `status` is `completed` on success (`invalid_request` for a
+  malformed token, `parse_error` for an unparsable verification
+  source), matching the other Esolang-NET languages.
 
 - `Esolang.Whitespace.Generator`: a `string?` input parameter is
   now accepted, matching the Piet generator. A `null` argument

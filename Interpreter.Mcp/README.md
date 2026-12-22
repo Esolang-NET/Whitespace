@@ -100,7 +100,7 @@ and decoding needs no `format` argument; `format`/`alphabet` only describe
 the optional `source` argument, which is verified against the token by
 canonical form and never echoed (a hash-only token still reports `sh`).
 A hash-only token decodes without `source`. The JSON is read-only
-inspection output and cannot be turned back into a token. Statuses: `ok`,
+inspection output and cannot be turned back into a token. Statuses: `completed`,
 `invalid_request`, `parse_error` (unparsable supplied `source`).
 
 One step is one instruction, including mark and end. `steps` and
