@@ -18,6 +18,11 @@ Subcommands:
       tools/list must deep-equal the embedded static responses, and a
       whitespace_run call must produce the expected output.
 
+  install-mcpb --dest DIR
+      Download the pinned mcpb.cli NuGet package, verify its SHA-512
+      against the hash pinned in this script, and install it as a
+      dotnet tool into DIR from a local-only package source.
+
   registry-server-json --server-json PATH --output PATH
       --version X.Y.Z --asset RID=URL=FILE ...
       Copy server.json and append one registryType "mcpb" package per
@@ -31,6 +36,7 @@ otherwise ships the original icon (the mcpb validator then warns).
 """
 
 import argparse
+import base64
 import hashlib
 import json
 import os
@@ -38,11 +44,23 @@ import shutil
 import struct
 import subprocess
 import sys
+import queue
 import tempfile
+import urllib.request
 import threading
 import zipfile
 
 TOOL = "dotnet-whitespace-mcp"
+
+# Pinned mcpb.cli (Alexander Sklar, https://github.com/asklar/mcpb).
+# The package hash is the NuGet catalog SHA-512; install-mcpb verifies
+# the downloaded package against it and installs from a local-only
+# source, since the tool runs in jobs holding release credentials.
+MCPB_CLI_VERSION = "0.3.5"
+MCPB_CLI_SHA512 = (
+    "DQ7K7V6k6rv7Dhs0u1IxPAtV1COHxPiqLSOJWFXz5nJ/"
+    "q2SdqVSAmDpIR+/1G4HAdbbbejn+oX+CxPibJ9HnQw=="
+)
 DISPLAY_NAME = "Whitespace (Esolang-NET)"
 REPOSITORY_URL = "https://github.com/Esolang-NET/Whitespace"
 
@@ -85,7 +103,8 @@ LONG_DESCRIPTION = (
 
 
 def fail(message):
-    print(f"::error::{message}", file=sys.stderr)
+    # Workflow commands are only parsed from stdout by GitHub Actions.
+    print(f"::error::{message}", flush=True)
     sys.exit(1)
 
 
@@ -122,6 +141,10 @@ def probe(exe, extra_requests=()):
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,
+        # The server speaks UTF-8 JSON; do not inherit the locale
+        # encoding (cp1252 on Windows runners would fail on the
+        # symbol-notation characters in tool descriptions).
+        encoding="utf-8",
         bufsize=1,
     )
     stderr_lines = []
@@ -132,15 +155,36 @@ def probe(exe, extra_requests=()):
 
     thread = threading.Thread(target=drain_stderr, daemon=True)
     thread.start()
+    stdout_lines = queue.Queue()
+
+    def drain_stdout():
+        for line in proc.stdout:
+            stdout_lines.put(line)
+        stdout_lines.put(None)
+
+    threading.Thread(target=drain_stdout, daemon=True).start()
     results = {}
     extra = []
     try:
         for request in requests:
-            proc.stdin.write(json.dumps(request, separators=(",", ":")) + "\n")
-            proc.stdin.flush()
+            try:
+                proc.stdin.write(json.dumps(request, separators=(",", ":")) + "\n")
+                proc.stdin.flush()
+            except (BrokenPipeError, OSError):
+                fail(
+                    f"{exe} closed stdin waiting for {request['method']}; "
+                    f"stderr: {stderr_lines}"
+                )
             if "id" not in request:
                 continue
-            line = proc.stdout.readline()
+            try:
+                line = stdout_lines.get(timeout=30)
+            except queue.Empty:
+                proc.kill()
+                fail(
+                    f"{exe} did not respond to {request['method']} within "
+                    f"30s; stderr: {stderr_lines}"
+                )
             if not line:
                 fail(
                     f"{exe} closed stdout waiting for {request['method']}; "
@@ -203,7 +247,7 @@ def stage_icon(source, dest):
         from PIL import Image
 
         with Image.open(source) as image:
-            image.resize((512, 512)).save(dest)
+            image.resize((512, 512), Image.LANCZOS).save(dest)
         return
     except Exception:
         pass
@@ -220,7 +264,7 @@ def stage_icon(source, dest):
     print(
         "::warning::Could not resize icon to 512x512 (no Pillow or "
         "ImageMagick); shipping the original icon.",
-        file=sys.stderr,
+        flush=True,
     )
     shutil.copyfile(source, dest)
 
@@ -303,12 +347,15 @@ def cmd_pack(args):
     # Tool definitions and server identity are platform-independent, so
     # capture the static responses once from the host-RID executable and
     # embed them in every bundle.
+    os.chmod(executables[HOST_RID], 0o755)
     results = probe(executables[HOST_RID])
     check_server_identity(results, version)
 
     os.makedirs(args.output, exist_ok=True)
     bundles = []
     with tempfile.TemporaryDirectory(prefix="mcpb-stage-") as staging_root:
+        staged_icon = os.path.join(staging_root, "icon.png")
+        stage_icon(args.icon, staged_icon)
         for rid in RIDS:
             _, exe_name = RIDS[rid]
             stage = os.path.join(staging_root, rid)
@@ -316,7 +363,7 @@ def cmd_pack(args):
             dest_exe = os.path.join(stage, "server", exe_name)
             shutil.copyfile(executables[rid], dest_exe)
             os.chmod(dest_exe, 0o755)
-            stage_icon(args.icon, os.path.join(stage, "icon.png"))
+            shutil.copyfile(staged_icon, os.path.join(stage, "icon.png"))
             shutil.copyfile(args.license, os.path.join(stage, "LICENSE"))
             manifest = build_manifest(
                 rid, version, results, png_size(os.path.join(stage, "icon.png"))
@@ -368,9 +415,15 @@ def fix_executable_bit(bundle, entry_point):
                 new_info.create_system = 3  # Unix
                 if info.filename == entry_point:
                     new_info.external_attr = 0o100755 << 16
+                elif info.is_dir():
+                    new_info.external_attr = 0o040755 << 16
                 else:
-                    new_info.external_attr = info.external_attr
+                    # Normalize rather than copying: a non-Unix source
+                    # entry could carry external_attr 0, which would
+                    # unpack as mode 0000.
+                    new_info.external_attr = 0o100644 << 16
                 archive.writestr(new_info, data)
+        os.chmod(rewritten, 0o644)
         os.replace(rewritten, bundle)
     except BaseException:
         if os.path.exists(rewritten):
@@ -437,6 +490,11 @@ def cmd_registry_server_json(args):
             f"expected {args.version!r}"
         )
 
+    if any(
+        package.get("registryType") == "mcpb"
+        for package in server.get("packages", [])
+    ):
+        fail(f"{args.server_json} already contains mcpb packages")
     for rid in RIDS:
         url, path = assets[rid]
         if not os.path.isfile(path) or os.path.getsize(path) == 0:
@@ -455,6 +513,7 @@ def cmd_registry_server_json(args):
             }
         )
 
+    os.makedirs(os.path.dirname(os.path.abspath(args.output)), exist_ok=True)
     with open(args.output, "w", encoding="utf-8") as f:
         json.dump(server, f, ensure_ascii=False, indent=2)
         f.write("\n")
@@ -462,7 +521,55 @@ def cmd_registry_server_json(args):
     return 0
 
 
+def cmd_install_mcpb(args):
+    """Download, hash-verify, and install the pinned mcpb.cli tool."""
+    dest = os.path.abspath(args.dest)
+    if os.path.isdir(dest):
+        shutil.rmtree(dest)
+    with tempfile.TemporaryDirectory(prefix="mcpb-cli-") as src:
+        package = os.path.join(src, f"mcpb.cli.{MCPB_CLI_VERSION}.nupkg")
+        url = (
+            "https://api.nuget.org/v3-flatcontainer/mcpb.cli/"
+            f"{MCPB_CLI_VERSION}/mcpb.cli.{MCPB_CLI_VERSION}.nupkg"
+        )
+        print(f"downloading {url}", flush=True)
+        urllib.request.urlretrieve(url, package)
+        with open(package, "rb") as f:
+            digest = base64.b64encode(hashlib.sha512(f.read()).digest()).decode()
+        if digest != MCPB_CLI_SHA512:
+            fail(f"mcpb.cli {MCPB_CLI_VERSION} package hash mismatch: {digest}")
+        print("mcpb.cli package hash verified", flush=True)
+        config = os.path.join(src, "nuget.config")
+        with open(config, "w", encoding="utf-8") as f:
+            f.write(
+                '<?xml version="1.0" encoding="utf-8"?>\n'
+                "<configuration><packageSources><clear />"
+                f'<add key="local" value="{src}" />'
+                "</packageSources></configuration>\n"
+            )
+        run_checked(
+            [
+                "dotnet",
+                "tool",
+                "install",
+                "mcpb.cli",
+                "--version",
+                MCPB_CLI_VERSION,
+                "--tool-path",
+                dest,
+                "--configfile",
+                config,
+            ]
+        )
+    print(os.path.join(dest, "mcpb"))
+    return 0
+
+
 def main():
+    # Probe output contains non-ASCII tool descriptions; keep stdout
+    # UTF-8 even under a legacy Windows code page.
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser(description=__doc__)
     subparsers = parser.add_subparsers(dest="command", required=True)
 
@@ -491,6 +598,12 @@ def main():
     registry_parser.add_argument("--version", required=True)
     registry_parser.add_argument("--asset", action="append", required=True)
     registry_parser.set_defaults(func=cmd_registry_server_json)
+
+    install_parser = subparsers.add_parser(
+        "install-mcpb", help="install the pinned, hash-verified mcpb.cli"
+    )
+    install_parser.add_argument("--dest", required=True)
+    install_parser.set_defaults(func=cmd_install_mcpb)
 
     args = parser.parse_args()
     return args.func(args)

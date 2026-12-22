@@ -80,6 +80,8 @@ jobs:
       # stdio, with serverInfo and tool names checked by the script.
       - name: Smoke test MCP executable (Windows)
         if: matrix.rid == 'win-x64'
+        env:
+          RELEASE_TAG: ${{ github.event.inputs.tag || github.ref_name }}
         shell: bash
         run: |
           set -euo pipefail
@@ -93,7 +95,7 @@ jobs:
           with open(sys.argv[1] + "/dotnet-whitespace-mcp.exe", "wb") as f:
               f.write(data)
           PY
-          python .github/scripts/mcpb.py probe "$stage/dotnet-whitespace-mcp.exe"
+          python .github/scripts/mcpb.py probe --expect-version "${RELEASE_TAG#v}" "$stage/dotnet-whitespace-mcp.exe"
 
       - name: Attest Build Provenance
         uses: actions/attest-build-provenance@v4
@@ -197,41 +199,19 @@ jobs:
       # bundle; the linux-x64 bundle is unpacked and smoke-tested
       # against them. Packaging runs before anything is published so a
       # failure here stops the release before NuGet staging starts.
-      # mcpb.cli is pinned and its package hash verified before
-      # install, like mcp-publisher in publish-mcp.yml: it runs in a
-      # job holding release credentials. It targets net8.0 while this
-      # job installs .NET 10/11 only, hence the roll-forward.
+      # mcpb.cli is pinned in .github/scripts/mcpb.py and its package
+      # hash verified before install, like mcp-publisher in
+      # publish-mcp.yml: it runs in a job holding release credentials.
       - name: Package MCP bundles (.mcpb)
         env:
-          MCPB_CLI_VERSION: '0.3.5'
-          MCPB_CLI_SHA512: 'DQ7K7V6k6rv7Dhs0u1IxPAtV1COHxPiqLSOJWFXz5nJ/q2SdqVSAmDpIR+/1G4HAdbbbejn+oX+CxPibJ9HnQw=='
+          # mcpb.cli targets net8.0; this job installs .NET 10/11 only.
           DOTNET_ROLL_FORWARD: LatestMajor
         shell: bash
         run: |
           set -euo pipefail
-          src="${RUNNER_TEMP}/mcpb-tools-src"
-          mkdir -p "$src" artifacts/mcpb
-          curl --fail -sSLo "$src/mcpb.cli.${MCPB_CLI_VERSION}.nupkg" \
-            "https://api.nuget.org/v3-flatcontainer/mcpb.cli/${MCPB_CLI_VERSION}/mcpb.cli.${MCPB_CLI_VERSION}.nupkg"
-          python3 - "$src/mcpb.cli.${MCPB_CLI_VERSION}.nupkg" <<'PY'
-          import base64, hashlib, os, sys
-          with open(sys.argv[1], "rb") as f:
-              digest = base64.b64encode(hashlib.sha512(f.read()).digest()).decode()
-          if digest != os.environ["MCPB_CLI_SHA512"]:
-              sys.exit(f"mcpb.cli package hash mismatch: {digest}")
-          print("mcpb.cli package hash verified")
-          PY
-          cat > "$src/nuget.config" <<'EOF'
-          <?xml version="1.0" encoding="utf-8"?>
-          <configuration>
-            <packageSources>
-              <clear />
-              <add key="local" value="." />
-            </packageSources>
-          </configuration>
-          EOF
-          (cd "$src" && dotnet tool install mcpb.cli \
-            --version "$MCPB_CLI_VERSION" --tool-path "${RUNNER_TEMP}/mcpb-tools")
+          mkdir -p artifacts/mcpb
+          python3 .github/scripts/mcpb.py install-mcpb \
+            --dest "${RUNNER_TEMP}/mcpb-tools"
           python3 .github/scripts/mcpb.py pack \
             --tag "$RELEASE_TAG" \
             --executables artifacts/executables \

@@ -23,6 +23,7 @@ on:
 
 permissions:
   contents: read
+  attestations: read
   id-token: write # required for mcp-publisher login github-oidc
 
 concurrency:
@@ -93,6 +94,12 @@ jobs:
               echo "::error::Missing .mcpb asset for ${rid}: ${file} (release ${tag} predates .mcpb distribution?)" >&2
               exit 1
             fi
+            # The hash published to the Registry must be the bundle the
+            # release workflow built, not whatever the release asset
+            # was later replaced with: verify build provenance first.
+            gh attestation verify "$file" \
+              --repo "$GITHUB_REPOSITORY" \
+              --signer-workflow "${GITHUB_REPOSITORY}/.github/workflows/release.yml"
             url="https://github.com/${GITHUB_REPOSITORY}/releases/download/${tag}/dotnet-whitespace-mcp-${tag}-${rid}.mcpb"
             args+=(--asset "${rid}=${url}=${file}")
           done
