@@ -8,11 +8,7 @@ whose programs consist only of space, tab, and linefeed characters.
 > This is **not** a whitespace formatting, trimming, or linting tool.
 > It runs programs written in the Whitespace programming language.
 
-> **Version note:** This README describes **4.1.2**. The state-token
-> JSON inspection (`state` subcommand / `whitespace_state` tool),
-> `string?` Generator input, the `ReadOnlySpan<char>` parser
-> overloads, and `Link` metadata as the `WhitespaceProgram`
-> logical path were added after 4.1.2 and are not yet released.
+> **Version note:** This README describes **4.2.0**.
 
 Part of [Esolang-NET](https://github.com/Esolang-NET), alongside
 Brainfuck, Piet, and Funge implementations sharing the same

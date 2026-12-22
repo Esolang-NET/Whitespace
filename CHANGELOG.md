@@ -6,6 +6,17 @@ The format is based on Keep a Changelog.
 
 ## [Unreleased]
 
+## [4.2.0] - 2026-12-23
+
+### Changed
+
+- Version set to `4.2.0`, aligned with the shared Abstractions
+  4.2.0 release. The `Esolang.Generator.Abstractions`,
+  `Esolang.Interpreter.Abstractions`, and
+  `Esolang.Processor.Abstractions` dependencies are updated to
+  `4.2.0` (a version-alignment release with no functional
+  changes since 4.1.2).
+
 ### Added
 
 - `Esolang.Whitespace.Parser`: `ReadOnlySpan<char>` overloads of
@@ -152,7 +163,8 @@ Initial Whitespace implementation, aligned with the Esolang-NET
   linked the reference implementation from the Semantics section,
   matching the sibling language repositories.
 
-[Unreleased]: https://github.com/Esolang-NET/Whitespace/compare/v4.1.2...HEAD
+[Unreleased]: https://github.com/Esolang-NET/Whitespace/compare/v4.2.0...HEAD
+[4.2.0]: https://github.com/Esolang-NET/Whitespace/compare/v4.1.2...v4.2.0
 [4.1.2]: https://github.com/Esolang-NET/Whitespace/compare/v4.1.1...v4.1.2
 [4.1.1]: https://github.com/Esolang-NET/Whitespace/compare/v4.1.0...v4.1.1
 [4.1.0]: https://github.com/Esolang-NET/Whitespace/tree/v4.1.0
