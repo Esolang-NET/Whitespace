@@ -1,4 +1,6 @@
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using System.Text;
 
 namespace Esolang.Whitespace.Generator;
@@ -6,9 +8,92 @@ namespace Esolang.Whitespace.Generator;
 /// <summary>Provides utility functions.</summary>
 public static class Utils
 {
-    static readonly SymbolDisplayFormat EscapedNameFormat =
-        SymbolDisplayFormat.FullyQualifiedFormat.WithMiscellaneousOptions(
-            SymbolDisplayMiscellaneousOptions.EscapeKeywordIdentifiers);
+    /// <summary>
+    /// Escapes an identifier for emission in generated code: a
+    /// keyword or contextual keyword name (declared by the user with
+    /// <c>@</c>, for example <c>@event</c>) keeps its <c>@</c>, since
+    /// the symbol's <see cref="ISymbol.Name"/> drops it and the bare
+    /// keyword would not parse as an identifier in the generated
+    /// declaration.
+    /// </summary>
+    public static string EscapeIdentifier(string name)
+        => SyntaxFacts.GetKeywordKind(name) != SyntaxKind.None
+            || SyntaxFacts.GetContextualKeywordKind(name) != SyntaxKind.None
+            ? "@" + name
+            : name;
+
+    /// <summary>
+    /// Whether a name returned by the shared binder refers to the
+    /// parameter whose raw symbol name is
+    /// <paramref name="parameterName"/>. The binder returns the raw
+    /// name in Abstractions 4.1.1 and the escaped form
+    /// (<c>@event</c>) for keyword names from the next release, so
+    /// both forms must match. The escaped form is accepted for any
+    /// name, not only names this generator considers keywords:
+    /// <c>token</c> and <c>@token</c> are the same identifier, and
+    /// matching must not depend on the two sides agreeing on the
+    /// keyword set.
+    /// </summary>
+    internal static bool MatchesBinderName(string parameterName, string? binderName)
+        => binderName is not null
+            && (parameterName == binderName
+                || binderName == "@" + parameterName);
+
+    /// <summary>
+    /// Picks a prefix for generated local names so none of
+    /// <paramref name="baseNames"/> collides with a user name in
+    /// scope: parameters and method type parameters (a generated
+    /// local sharing their name is CS0136/CS0412), and containing
+    /// type members, type parameters, and type names (a generated
+    /// local would shadow the member a binder expression refers to,
+    /// for example a logger field named like a generated local).
+    /// Returns the empty prefix when no base name is taken, so the
+    /// usual generated names are unchanged.
+    /// </summary>
+    public static string LocalNamePrefix(
+        IMethodSymbol methodSymbol,
+        string collisionPrefix,
+        IEnumerable<string> baseNames)
+    {
+        var taken = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var parameter in methodSymbol.Parameters)
+            taken.Add(parameter.Name);
+        foreach (var typeParameter in methodSymbol.TypeParameters)
+            taken.Add(typeParameter.Name);
+        for (var type = methodSymbol.ContainingType; type is not null; type = type.ContainingType)
+        {
+            taken.Add(type.Name);
+            foreach (var typeParameter in type.TypeParameters)
+                taken.Add(typeParameter.Name);
+            for (var current = type; current is not null; current = current.BaseType)
+            {
+                foreach (var member in current.GetMembers())
+                    taken.Add(member.Name);
+            }
+            foreach (var interfaceType in type.AllInterfaces)
+            {
+                foreach (var member in interfaceType.GetMembers())
+                    taken.Add(member.Name);
+            }
+            // Primary constructor parameters are in scope in the
+            // type body (a logger can be one), so they count as
+            // taken even though they are not members.
+            foreach (var reference in type.DeclaringSyntaxReferences)
+            {
+                if (reference.GetSyntax() is TypeDeclarationSyntax { ParameterList: { } parameterList })
+                {
+                    foreach (var parameter in parameterList.Parameters)
+                        taken.Add(parameter.Identifier.ValueText);
+                }
+            }
+        }
+
+        var names = baseNames.ToArray();
+        var prefix = string.Empty;
+        while (names.Any(name => taken.Contains(prefix + name)))
+            prefix = prefix.Length == 0 ? collisionPrefix : prefix + "_";
+        return prefix;
+    }
 
     /// <summary>
     /// Gets a type declaration string such as <c>"partial class C&lt;T&gt;"</c> for the
@@ -46,7 +131,7 @@ public static class Utils
         };
         result.Append(typeKind);
         result.Append(' ');
-        result.Append(namedTypeSymbol.Name);
+        result.Append(EscapeIdentifier(namedTypeSymbol.Name));
 
         // Arity, not IsGenericType: a non-generic type nested in a generic
         // type is "generic" (IsGenericType) but declares no type parameters
@@ -55,13 +140,13 @@ public static class Utils
         // across partial parts (CS1067), so they are copied. Constraints
         // are not copied: unlike partial methods, a partial type carries
         // its constraints on one part only. Type parameter names go
-        // through ToDisplayString so a keyword name (@event) keeps its @.
+        // through EscapeIdentifier so a keyword name (@event) keeps its @.
         if (namedTypeSymbol.Arity > 0)
         {
             result.Append('<');
             result.Append(string.Join(",", namedTypeSymbol.TypeParameters.Select(parameter =>
                 (parameter.Variance switch { VarianceKind.Out => "out ", VarianceKind.In => "in ", _ => "" })
-                + parameter.ToDisplayString(EscapedNameFormat))));
+                + EscapeIdentifier(parameter.Name))));
             result.Append('>');
         }
 

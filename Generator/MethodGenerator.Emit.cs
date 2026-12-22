@@ -74,6 +74,18 @@ public sealed partial class MethodGenerator
         => methodSymbol.GetAttributes().Any(static attribute =>
             attribute.AttributeClass?.ToDisplayString() == "System.CodeDom.Compiler.GeneratedCodeAttribute");
 
+
+    // A type parameter named like a contextual keyword (@scoped,
+    // @async, @partial) is not escaped by EscapeKeywordIdentifiers,
+    // and unqualified in a declaration it is misparsed as a
+    // modifier, so top-level type parameters go through
+    // EscapeIdentifier. Other types are fully qualified.
+    static string TypeDisplay(ITypeSymbol type)
+        => type is ITypeParameterSymbol typeParameter
+            ? Utils.EscapeIdentifier(typeParameter.Name)
+                + (type.NullableAnnotation == NullableAnnotation.Annotated ? "?" : string.Empty)
+            : type.ToDisplayString(FullyQualifiedNullableFormat);
+
     static string Signature(
         IMethodSymbol methodSymbol,
         MethodDeclarationSyntax methodDeclaration,
@@ -97,15 +109,15 @@ public sealed partial class MethodGenerator
         if (isAsync)
             builder.Append("async ");
         builder.Append("partial ");
-        builder.Append(methodSymbol.ReturnType.ToDisplayString(FullyQualifiedNullableFormat)).Append(' ');
-        builder.Append(methodSymbol.Name);
+        builder.Append(TypeDisplay(methodSymbol.ReturnType)).Append(' ');
+        builder.Append(Utils.EscapeIdentifier(methodSymbol.Name));
         if (methodSymbol.TypeParameters.Length > 0)
         {
             // ToDisplayString, not Name: a type parameter named like a
             // keyword (@event) must keep its @ in the generated code.
             builder.Append('<')
                 .Append(string.Join(", ", methodSymbol.TypeParameters.Select(static parameter =>
-                    parameter.ToDisplayString(FullyQualifiedNullableFormat))))
+                    Utils.EscapeIdentifier(parameter.Name))))
                 .Append('>');
         }
         builder.Append('(');
@@ -121,7 +133,7 @@ public sealed partial class MethodGenerator
             if (ConstraintText(parameter) is { } constraints)
             {
                 builder.Append(" where ")
-                    .Append(parameter.ToDisplayString(FullyQualifiedNullableFormat))
+                    .Append(Utils.EscapeIdentifier(parameter.Name))
                     .Append(" : ")
                     .Append(constraints);
             }
@@ -151,7 +163,7 @@ public sealed partial class MethodGenerator
         else if (parameter.HasNotNullConstraint)
             constraints.Add("notnull");
         constraints.AddRange(parameter.ConstraintTypes.Select(static type =>
-            type.ToDisplayString(FullyQualifiedNullableFormat)));
+            TypeDisplay(type)));
         if (parameter.HasConstructorConstraint)
             constraints.Add("new()");
         if (parameter.AllowsRefLikeType)
@@ -166,8 +178,7 @@ public sealed partial class MethodGenerator
         // implementation declaration, or the token from
         // GetAsyncEnumerator is silently unconsumed (CS8425).
         if (binding is { IsAsyncEnumerable: true } value
-            && value.CancellationTokenName is not null
-            && parameter.Name == value.CancellationTokenName
+            && Utils.MatchesBinderName(parameter.Name, value.CancellationTokenName)
             && !parameter.GetAttributes().Any(static attribute =>
                 attribute.AttributeClass is { Name: "EnumeratorCancellationAttribute", ContainingNamespace.Name: "CompilerServices" }))
         {
@@ -182,8 +193,8 @@ public sealed partial class MethodGenerator
             RefKind.Ref => "ref ",
             _ => string.Empty,
         });
-        builder.Append(parameter.Type.ToDisplayString(FullyQualifiedNullableFormat));
-        builder.Append(' ').Append(parameter.Name);
+        builder.Append(TypeDisplay(parameter.Type));
+        builder.Append(' ').Append(Utils.EscapeIdentifier(parameter.Name));
         return builder.ToString();
     }
 
@@ -228,6 +239,20 @@ public sealed partial class MethodGenerator
         readonly bool usesOutput;
         readonly StringBuilder builder = new();
         readonly int[] returnTargets;
+        readonly string localPrefix;
+
+        // Every local and label the generated method body can
+        // declare. Keep in sync with the templates below: each is
+        // emitted with localPrefix in front.
+        static readonly string[] GeneratedLocalNames =
+        [
+            "__wsStack", "__wsHeap", "__wsCallStack",
+            "__wsA", "__wsB", "__wsText", "__wsLine", "__wsRead",
+            "__wsBuffer", "__wsReturnAddress",
+            "__wsInput", "__wsOutput",
+            "__wsPipeReader", "__wsPipeWriter", "__wsByte",
+            "__ws_End",
+        ];
 
         public MethodBodyEmitter(
             IMethodSymbol methodSymbol,
@@ -241,6 +266,18 @@ public sealed partial class MethodGenerator
             this.binding = binding;
             this.usesInput = usesInput;
             this.usesOutput = usesOutput;
+            // Generated locals and labels must not collide with
+            // user names in scope (parameters, type parameters,
+            // containing members): a shared name is CS0136/CS0412,
+            // or shadows the member a binder expression refers to.
+            // The prefix is empty unless a generated name (labels
+            // included) is taken.
+            localPrefix = Utils.LocalNamePrefix(
+                methodSymbol,
+                "__ws_",
+                GeneratedLocalNames.Concat(
+                    Enumerable.Range(0, program.Instructions.Count)
+                        .Select(static index => $"__ws_{index}")));
             returnTargets = program.Instructions
                 .Select((instruction, index) => (instruction, index))
                 .Where(static pair => pair.instruction.Kind == WhitespaceInstructionKind.Call)
@@ -285,7 +322,7 @@ public sealed partial class MethodGenerator
             EmitSetup();
             for (var i = 0; i < program.Instructions.Count; i++)
                 EmitInstruction(i, program.Instructions[i]);
-            builder.Append(LabelIndent).AppendLine("__ws_End:");
+            builder.Append(LabelIndent).AppendLine($"{localPrefix}__ws_End:");
             // A label needs a statement; void-like returns emit
             // nothing after it.
             Line(";");
@@ -295,13 +332,13 @@ public sealed partial class MethodGenerator
 
         void Line(string code) => builder.Append(Indent).AppendLine(code);
 
-        string Label(int index) => index >= program.Instructions.Count ? "__ws_End" : $"__ws_{index}";
+        string Label(int index) => index >= program.Instructions.Count ? $"{localPrefix}__ws_End" : $"{localPrefix}__ws_{index}";
 
         void EmitSetup()
         {
-            Line($"var __wsStack = new global::System.Collections.Generic.List<{BigIntegerType}>();");
-            Line($"var __wsHeap = new global::System.Collections.Generic.Dictionary<{BigIntegerType}, {BigIntegerType}>();");
-            Line("var __wsCallStack = new global::System.Collections.Generic.List<int>();");
+            Line($"var {localPrefix}__wsStack = new global::System.Collections.Generic.List<{BigIntegerType}>();");
+            Line($"var {localPrefix}__wsHeap = new global::System.Collections.Generic.Dictionary<{BigIntegerType}, {BigIntegerType}>();");
+            Line($"var {localPrefix}__wsCallStack = new global::System.Collections.Generic.List<int>();");
 
             var kinds = new HashSet<WhitespaceInstructionKind>(
                 program.Instructions.Select(static instruction => instruction.Kind));
@@ -315,7 +352,7 @@ public sealed partial class MethodGenerator
                     WhitespaceInstructionKind.ReadNumber,
                 }))
             {
-                Line($"{BigIntegerType} __wsA;");
+                Line($"{BigIntegerType} {localPrefix}__wsA;");
             }
             if (kinds.Overlaps(new[]
                 {
@@ -324,32 +361,32 @@ public sealed partial class MethodGenerator
                     WhitespaceInstructionKind.Modulo, WhitespaceInstructionKind.Store,
                 }))
             {
-                Line($"{BigIntegerType} __wsB;");
+                Line($"{BigIntegerType} {localPrefix}__wsB;");
             }
             if (usesOutput)
-                Line("string __wsText;");
+                Line($"string {localPrefix}__wsText;");
             if (kinds.Contains(WhitespaceInstructionKind.ReadNumber))
-                Line("string? __wsLine;");
+                Line($"string? {localPrefix}__wsLine;");
             if (kinds.Contains(WhitespaceInstructionKind.ReadChar))
-                Line("int __wsRead;");
+                Line($"int {localPrefix}__wsRead;");
             if (kinds.Contains(WhitespaceInstructionKind.ReadChar) && UsesAwait)
-                Line("var __wsBuffer = new char[1];");
+                Line($"var {localPrefix}__wsBuffer = new char[1];");
             if (kinds.Contains(WhitespaceInstructionKind.Return) && returnTargets.Length > 0)
-                Line("int __wsReturnAddress;");
+                Line($"int {localPrefix}__wsReturnAddress;");
 
             if (usesInput)
             {
                 Line(binding.InputKind switch
                 {
                     MethodInputKind.String =>
-                        $"var __wsInput = new global::System.IO.StringReader({binding.InputExpression} ?? string.Empty);",
+                        $"var {localPrefix}__wsInput = new global::System.IO.StringReader({binding.InputExpression} ?? string.Empty);",
                     MethodInputKind.TextReader =>
-                        $"var __wsInput = {binding.InputExpression} ?? global::System.IO.TextReader.Null;",
+                        $"var {localPrefix}__wsInput = {binding.InputExpression} ?? global::System.IO.TextReader.Null;",
                     // PipeReader is the only remaining input kind when
                     // input is required (a missing input mechanism is
                     // WS0008 before emission). A null pipe reads as EOF.
                     _ =>
-                        $"var __wsInput = {binding.InputExpression} is {{ }} __wsPipeReader ? new global::System.IO.StreamReader(__wsPipeReader.AsStream(), global::System.Text.Encoding.UTF8, false, 1024, true) : global::System.IO.TextReader.Null;",
+                        $"var {localPrefix}__wsInput = {binding.InputExpression} is {{ }} {localPrefix}__wsPipeReader ? new global::System.IO.StreamReader({localPrefix}__wsPipeReader.AsStream(), global::System.Text.Encoding.UTF8, false, 1024, true) : global::System.IO.TextReader.Null;",
                 });
             }
             // A writer local exists only for writer parameters and
@@ -359,60 +396,64 @@ public sealed partial class MethodGenerator
             // and need no writer.
             if (binding.OutputKind == MethodOutputKind.ReturnString)
             {
-                Line("var __wsOutput = new global::System.IO.StringWriter();");
+                Line($"var {localPrefix}__wsOutput = new global::System.IO.StringWriter();");
             }
             else if (usesOutput && binding.OutputKind == MethodOutputKind.TextWriter)
             {
-                Line($"var __wsOutput = {binding.OutputExpression} ?? global::System.IO.TextWriter.Null;");
+                Line($"var {localPrefix}__wsOutput = {binding.OutputExpression} ?? global::System.IO.TextWriter.Null;");
             }
             else if (usesOutput && binding.OutputKind == MethodOutputKind.PipeWriter)
             {
-                Line($"var __wsOutput = {binding.OutputExpression} is {{ }} __wsPipeWriter ? new global::System.IO.StreamWriter(__wsPipeWriter.AsStream(), global::System.Text.Encoding.UTF8, 1024, true) : global::System.IO.TextWriter.Null;");
+                Line($"var {localPrefix}__wsOutput = {binding.OutputExpression} is {{ }} {localPrefix}__wsPipeWriter ? new global::System.IO.StreamWriter({localPrefix}__wsPipeWriter.AsStream(), global::System.Text.Encoding.UTF8, 1024, true) : global::System.IO.TextWriter.Null;");
             }
         }
 
         void EmitInstruction(int index, WhitespaceInstruction instruction)
         {
-            builder.Append(LabelIndent).Append("__ws_").Append(index).AppendLine(":");
+            builder.Append(LabelIndent).Append($"{localPrefix}__ws_").Append(index).AppendLine(":");
             Line($"// {index}: {instruction}");
             if (LoggerExpression is { } logger)
             {
                 Features |= RuntimeFeatures.LogInstruction;
-                Line($"{RuntimeType}.LogInstruction({logger}, {index}, \"{instruction.CommandName}\", __wsStack.Count);");
+                Line($"{RuntimeType}.LogInstruction({logger}, {index}, \"{instruction.CommandName}\", {localPrefix}__wsStack.Count);");
             }
             if (binding.CancellationTokenName is not null)
-                Line($"{binding.CancellationTokenName}.ThrowIfCancellationRequested();");
+                // Escape at emission too: idempotent for the
+                // escaped form the binder will return, and fixes
+                // the raw form it returns today for a
+                // keyword-named token.
+                Line($"{Utils.EscapeIdentifier(binding.CancellationTokenName)}.ThrowIfCancellationRequested();");
 
             var next = Label(index + 1);
             switch (instruction.Kind)
             {
                 case WhitespaceInstructionKind.Push:
-                    Line($"__wsStack.Add({BigIntegerLiteral(instruction.Number!.Value)});");
+                    Line($"{localPrefix}__wsStack.Add({BigIntegerLiteral(instruction.Number!.Value)});");
                     Line($"goto {next};");
                     break;
                 case WhitespaceInstructionKind.Duplicate:
                     Require(1, instruction);
-                    Line("__wsStack.Add(__wsStack[__wsStack.Count - 1]);");
+                    Line($"{localPrefix}__wsStack.Add({localPrefix}__wsStack[{localPrefix}__wsStack.Count - 1]);");
                     Line($"goto {next};");
                     break;
                 case WhitespaceInstructionKind.Copy:
                     Features |= RuntimeFeatures.CopyValue;
-                    Line($"__wsStack.Add({RuntimeType}.CopyValue(__wsStack, {BigIntegerLiteral(instruction.Number!.Value)}));");
+                    Line($"{localPrefix}__wsStack.Add({RuntimeType}.CopyValue({localPrefix}__wsStack, {BigIntegerLiteral(instruction.Number!.Value)}));");
                     Line($"goto {next};");
                     break;
                 case WhitespaceInstructionKind.Swap:
                     Require(2, instruction);
-                    Line("(__wsStack[__wsStack.Count - 1], __wsStack[__wsStack.Count - 2]) = (__wsStack[__wsStack.Count - 2], __wsStack[__wsStack.Count - 1]);");
+                    Line($"({localPrefix}__wsStack[{localPrefix}__wsStack.Count - 1], {localPrefix}__wsStack[{localPrefix}__wsStack.Count - 2]) = ({localPrefix}__wsStack[{localPrefix}__wsStack.Count - 2], {localPrefix}__wsStack[{localPrefix}__wsStack.Count - 1]);");
                     Line($"goto {next};");
                     break;
                 case WhitespaceInstructionKind.Discard:
                     Require(1, instruction);
-                    Line("__wsStack.RemoveAt(__wsStack.Count - 1);");
+                    Line($"{localPrefix}__wsStack.RemoveAt({localPrefix}__wsStack.Count - 1);");
                     Line($"goto {next};");
                     break;
                 case WhitespaceInstructionKind.Slide:
                     Features |= RuntimeFeatures.Slide | RuntimeFeatures.Require;
-                    Line($"{RuntimeType}.Slide(__wsStack, {BigIntegerLiteral(instruction.Number!.Value)});");
+                    Line($"{RuntimeType}.Slide({localPrefix}__wsStack, {BigIntegerLiteral(instruction.Number!.Value)});");
                     Line($"goto {next};");
                     break;
                 case WhitespaceInstructionKind.Add:
@@ -421,13 +462,13 @@ public sealed partial class MethodGenerator
                 case WhitespaceInstructionKind.Divide:
                 case WhitespaceInstructionKind.Modulo:
                     Require(2, instruction);
-                    Pop("__wsB");
-                    Pop("__wsA");
+                    Pop($"{localPrefix}__wsB");
+                    Pop($"{localPrefix}__wsA");
                     Line(instruction.Kind switch
                     {
-                        WhitespaceInstructionKind.Add => "__wsStack.Add(__wsA + __wsB);",
-                        WhitespaceInstructionKind.Subtract => "__wsStack.Add(__wsA - __wsB);",
-                        WhitespaceInstructionKind.Multiply => "__wsStack.Add(__wsA * __wsB);",
+                        WhitespaceInstructionKind.Add => $"{localPrefix}__wsStack.Add({localPrefix}__wsA + {localPrefix}__wsB);",
+                        WhitespaceInstructionKind.Subtract => $"{localPrefix}__wsStack.Add({localPrefix}__wsA - {localPrefix}__wsB);",
+                        WhitespaceInstructionKind.Multiply => $"{localPrefix}__wsStack.Add({localPrefix}__wsA * {localPrefix}__wsB);",
                         WhitespaceInstructionKind.Divide => DivideCall(),
                         _ => ModuloCall(),
                     });
@@ -435,14 +476,14 @@ public sealed partial class MethodGenerator
                     break;
                 case WhitespaceInstructionKind.Store:
                     Require(2, instruction);
-                    Pop("__wsB");
-                    Pop("__wsA");
-                    Line("__wsHeap[__wsA] = __wsB;");
+                    Pop($"{localPrefix}__wsB");
+                    Pop($"{localPrefix}__wsA");
+                    Line($"{localPrefix}__wsHeap[{localPrefix}__wsA] = {localPrefix}__wsB;");
                     Line($"goto {next};");
                     break;
                 case WhitespaceInstructionKind.Retrieve:
                     Require(1, instruction);
-                    Line($"__wsStack[__wsStack.Count - 1] = __wsHeap.TryGetValue(__wsStack[__wsStack.Count - 1], out __wsA) ? __wsA : {BigIntegerType}.Zero;");
+                    Line($"{localPrefix}__wsStack[{localPrefix}__wsStack.Count - 1] = {localPrefix}__wsHeap.TryGetValue({localPrefix}__wsStack[{localPrefix}__wsStack.Count - 1], out {localPrefix}__wsA) ? {localPrefix}__wsA : {BigIntegerType}.Zero;");
                     Line($"goto {next};");
                     break;
                 case WhitespaceInstructionKind.Mark:
@@ -453,7 +494,7 @@ public sealed partial class MethodGenerator
                     Line($"goto {next};");
                     break;
                 case WhitespaceInstructionKind.Call:
-                    Line($"__wsCallStack.Add({index + 1});");
+                    Line($"{localPrefix}__wsCallStack.Add({index + 1});");
                     Line($"goto {Label(instruction.TargetIndex!.Value)};");
                     break;
                 case WhitespaceInstructionKind.Jump:
@@ -462,55 +503,55 @@ public sealed partial class MethodGenerator
                 case WhitespaceInstructionKind.JumpIfZero:
                 case WhitespaceInstructionKind.JumpIfNegative:
                     Require(1, instruction);
-                    Pop("__wsA");
+                    Pop($"{localPrefix}__wsA");
                     Line(instruction.Kind == WhitespaceInstructionKind.JumpIfZero
-                        ? $"if (__wsA.IsZero) goto {Label(instruction.TargetIndex!.Value)};"
-                        : $"if (__wsA.Sign < 0) goto {Label(instruction.TargetIndex!.Value)};");
+                        ? $"if ({localPrefix}__wsA.IsZero) goto {Label(instruction.TargetIndex!.Value)};"
+                        : $"if ({localPrefix}__wsA.Sign < 0) goto {Label(instruction.TargetIndex!.Value)};");
                     Line($"goto {next};");
                     break;
                 case WhitespaceInstructionKind.Return:
                     EmitReturnInstruction();
                     break;
                 case WhitespaceInstructionKind.End:
-                    Line("goto __ws_End;");
+                    Line($"goto {localPrefix}__ws_End;");
                     break;
                 case WhitespaceInstructionKind.OutputChar:
                     Require(1, instruction);
                     Features |= RuntimeFeatures.OutputCharText | RuntimeFeatures.Pop;
-                    Line($"__wsText = {RuntimeType}.OutputCharText({RuntimeType}.Pop(__wsStack));");
+                    Line($"{localPrefix}__wsText = {RuntimeType}.OutputCharText({RuntimeType}.Pop({localPrefix}__wsStack));");
                     EmitWrite();
                     Line($"goto {next};");
                     break;
                 case WhitespaceInstructionKind.OutputNumber:
                     Require(1, instruction);
                     Features |= RuntimeFeatures.Pop;
-                    Line($"__wsText = {RuntimeType}.Pop(__wsStack).ToString(global::System.Globalization.CultureInfo.InvariantCulture) + global::System.Environment.NewLine;");
+                    Line($"{localPrefix}__wsText = {RuntimeType}.Pop({localPrefix}__wsStack).ToString(global::System.Globalization.CultureInfo.InvariantCulture) + global::System.Environment.NewLine;");
                     EmitWrite();
                     Line($"goto {next};");
                     break;
                 case WhitespaceInstructionKind.ReadChar:
                     Require(1, instruction);
-                    Pop("__wsA");
+                    Pop($"{localPrefix}__wsA");
                     if (UsesAwait)
                     {
-                        Line("__wsRead = await __wsInput.ReadAsync(__wsBuffer, 0, 1);");
-                        Line($"__wsHeap[__wsA] = __wsRead == 0 ? {BigIntegerType}.Zero : new {BigIntegerType}(__wsBuffer[0]);");
+                        Line($"{localPrefix}__wsRead = await {localPrefix}__wsInput.ReadAsync({localPrefix}__wsBuffer, 0, 1);");
+                        Line($"{localPrefix}__wsHeap[{localPrefix}__wsA] = {localPrefix}__wsRead == 0 ? {BigIntegerType}.Zero : new {BigIntegerType}({localPrefix}__wsBuffer[0]);");
                     }
                     else
                     {
-                        Line("__wsRead = __wsInput.Read();");
-                        Line($"__wsHeap[__wsA] = __wsRead < 0 ? {BigIntegerType}.Zero : new {BigIntegerType}(__wsRead);");
+                        Line($"{localPrefix}__wsRead = {localPrefix}__wsInput.Read();");
+                        Line($"{localPrefix}__wsHeap[{localPrefix}__wsA] = {localPrefix}__wsRead < 0 ? {BigIntegerType}.Zero : new {BigIntegerType}({localPrefix}__wsRead);");
                     }
                     Line($"goto {next};");
                     break;
                 case WhitespaceInstructionKind.ReadNumber:
                     Require(1, instruction);
-                    Pop("__wsA");
+                    Pop($"{localPrefix}__wsA");
                     Line(UsesAwait
-                        ? "__wsLine = await __wsInput.ReadLineAsync();"
-                        : "__wsLine = __wsInput.ReadLine();");
+                        ? $"{localPrefix}__wsLine = await {localPrefix}__wsInput.ReadLineAsync();"
+                        : $"{localPrefix}__wsLine = {localPrefix}__wsInput.ReadLine();");
                     Features |= RuntimeFeatures.ParseInputNumber;
-                    Line($"__wsHeap[__wsA] = {RuntimeType}.ParseInputNumber(__wsLine);");
+                    Line($"{localPrefix}__wsHeap[{localPrefix}__wsA] = {RuntimeType}.ParseInputNumber({localPrefix}__wsLine);");
                     Line($"goto {next};");
                     break;
             }
@@ -519,25 +560,25 @@ public sealed partial class MethodGenerator
         string DivideCall()
         {
             Features |= RuntimeFeatures.Divide;
-            return $"__wsStack.Add({RuntimeType}.Divide(__wsA, __wsB));";
+            return $"{localPrefix}__wsStack.Add({RuntimeType}.Divide({localPrefix}__wsA, {localPrefix}__wsB));";
         }
 
         string ModuloCall()
         {
             Features |= RuntimeFeatures.Modulo;
-            return $"__wsStack.Add({RuntimeType}.Modulo(__wsA, __wsB));";
+            return $"{localPrefix}__wsStack.Add({RuntimeType}.Modulo({localPrefix}__wsA, {localPrefix}__wsB));";
         }
 
         void Require(int count, WhitespaceInstruction instruction)
         {
             Features |= RuntimeFeatures.Require;
-            Line($"{RuntimeType}.Require(__wsStack, {count}, \"{instruction.CommandName}\");");
+            Line($"{RuntimeType}.Require({localPrefix}__wsStack, {count}, \"{instruction.CommandName}\");");
         }
 
         void Pop(string variable)
         {
             Features |= RuntimeFeatures.Pop;
-            Line($"{variable} = {RuntimeType}.Pop(__wsStack);");
+            Line($"{variable} = {RuntimeType}.Pop({localPrefix}__wsStack);");
         }
 
         void EmitWrite()
@@ -546,26 +587,26 @@ public sealed partial class MethodGenerator
             {
                 case MethodOutputKind.ReturnIEnumerable:
                 case MethodOutputKind.ReturnIAsyncEnumerable:
-                    Line("foreach (var __wsByte in global::System.Text.Encoding.UTF8.GetBytes(__wsText))");
-                    builder.Append(Indent).Append("    ").AppendLine("yield return __wsByte;");
+                    Line($"foreach (var {localPrefix}__wsByte in global::System.Text.Encoding.UTF8.GetBytes({localPrefix}__wsText))");
+                    builder.Append(Indent).Append("    ").AppendLine($"yield return {localPrefix}__wsByte;");
                     break;
                 case MethodOutputKind.TextWriter:
                 case MethodOutputKind.PipeWriter:
                     if (UsesAwait)
                     {
-                        Line("await __wsOutput.WriteAsync(__wsText);");
-                        Line("await __wsOutput.FlushAsync();");
+                        Line($"await {localPrefix}__wsOutput.WriteAsync({localPrefix}__wsText);");
+                        Line($"await {localPrefix}__wsOutput.FlushAsync();");
                     }
                     else
                     {
-                        Line("__wsOutput.Write(__wsText);");
-                        Line("__wsOutput.Flush();");
+                        Line($"{localPrefix}__wsOutput.Write({localPrefix}__wsText);");
+                        Line($"{localPrefix}__wsOutput.Flush();");
                     }
                     break;
                 default:
                     // Return-string kinds collect into the StringWriter
                     // set up in EmitSetup; no flush is needed.
-                    Line("__wsOutput.Write(__wsText);");
+                    Line($"{localPrefix}__wsOutput.Write({localPrefix}__wsText);");
                     break;
             }
         }
@@ -581,11 +622,11 @@ public sealed partial class MethodGenerator
                 return;
             }
             Features |= RuntimeFeatures.PopReturnAddress;
-            Line($"__wsReturnAddress = {RuntimeType}.PopReturnAddress(__wsCallStack);");
+            Line($"{localPrefix}__wsReturnAddress = {RuntimeType}.PopReturnAddress({localPrefix}__wsCallStack);");
             // Dispatch by if/goto with the last target as the else
             // arm, so no unreachable fallback line is emitted.
             for (var i = 0; i < returnTargets.Length - 1; i++)
-                Line($"if (__wsReturnAddress == {returnTargets[i]}) goto {Label(returnTargets[i])};");
+                Line($"if ({localPrefix}__wsReturnAddress == {returnTargets[i]}) goto {Label(returnTargets[i])};");
             Line($"goto {Label(returnTargets[returnTargets.Length - 1])};");
         }
 
@@ -603,7 +644,7 @@ public sealed partial class MethodGenerator
                     break;
                 case MethodReturnKind.String:
                 case MethodReturnKind.NullableString:
-                    Line("return __wsOutput.ToString();");
+                    Line($"return {localPrefix}__wsOutput.ToString();");
                     break;
                 case MethodReturnKind.Task:
                     if (!UsesAwait)
@@ -616,13 +657,13 @@ public sealed partial class MethodGenerator
                     break;
                 case MethodReturnKind.TaskString:
                     Line(UsesAwait
-                        ? "return __wsOutput.ToString();"
-                        : "return global::System.Threading.Tasks.Task.FromResult(__wsOutput.ToString());");
+                        ? $"return {localPrefix}__wsOutput.ToString();"
+                        : $"return global::System.Threading.Tasks.Task.FromResult({localPrefix}__wsOutput.ToString());");
                     break;
                 case MethodReturnKind.TaskNullableString:
                     Line(UsesAwait
-                        ? "return __wsOutput.ToString();"
-                        : "return global::System.Threading.Tasks.Task.FromResult<string?>(__wsOutput.ToString());");
+                        ? $"return {localPrefix}__wsOutput.ToString();"
+                        : $"return global::System.Threading.Tasks.Task.FromResult<string?>({localPrefix}__wsOutput.ToString());");
                     break;
                 case MethodReturnKind.ValueTask:
                     if (!UsesAwait)
@@ -635,13 +676,13 @@ public sealed partial class MethodGenerator
                     break;
                 case MethodReturnKind.ValueTaskString:
                     Line(UsesAwait
-                        ? "return __wsOutput.ToString();"
-                        : "return new global::System.Threading.Tasks.ValueTask<string>(__wsOutput.ToString());");
+                        ? $"return {localPrefix}__wsOutput.ToString();"
+                        : $"return new global::System.Threading.Tasks.ValueTask<string>({localPrefix}__wsOutput.ToString());");
                     break;
                 case MethodReturnKind.ValueTaskNullableString:
                     Line(UsesAwait
-                        ? "return __wsOutput.ToString();"
-                        : "return new global::System.Threading.Tasks.ValueTask<string?>(__wsOutput.ToString());");
+                        ? $"return {localPrefix}__wsOutput.ToString();"
+                        : $"return new global::System.Threading.Tasks.ValueTask<string?>({localPrefix}__wsOutput.ToString());");
                     break;
                 case MethodReturnKind.IEnumerableByte:
                 case MethodReturnKind.IAsyncEnumerableByte:
