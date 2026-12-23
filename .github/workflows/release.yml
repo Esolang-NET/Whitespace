@@ -346,6 +346,9 @@ jobs:
       # package staged to NuGet.org above, so the organization's
       # linked artifacts page shows where each attested nupkg is
       # stored; the provenance attestation is matched by digest.
+      # The repository field carries the NuGet package ID (the
+      # repository name within the registry) so the linked
+      # artifacts page can detect the artifact repository.
       # This is bookkeeping only: a failure here must not block the
       # release, hence continue-on-error.
       - name: Register artifact metadata storage records
@@ -375,6 +378,7 @@ jobs:
             gh api --method POST \
               "orgs/${GITHUB_REPOSITORY_OWNER}/artifacts/metadata/storage-record" \
               -f name="$id" \
+              -f repository="$id" \
               -f digest="sha256:$digest" \
               -f version="$version" \
               -f registry_url="https://www.nuget.org/" \
