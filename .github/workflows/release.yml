@@ -123,6 +123,17 @@ jobs:
     name: publish-packages-and-release
     needs: build-aot
     runs-on: ubuntu-latest
+    # Job-level permissions replace the workflow-level ones, so list
+    # everything this job needs: contents/packages for the GitHub
+    # Release and GitHub Packages push, id-token for NuGet login and
+    # attestation, attestations for provenance, and
+    # artifact-metadata for the storage-record registration below.
+    permissions:
+      contents: write
+      packages: write
+      id-token: write
+      attestations: write
+      artifact-metadata: write
     env:
       RELEASE_TAG: ${{ github.event.inputs.tag || github.ref_name }}
 
@@ -329,6 +340,47 @@ jobs:
           done
           for pkg in artifacts/nuget/*.nupkg; do
             stage_nupkg "$pkg"
+          done
+
+      # Register a GitHub artifact metadata storage record for every
+      # package staged to NuGet.org above, so the organization's
+      # linked artifacts page shows where each attested nupkg is
+      # stored; the provenance attestation is matched by digest.
+      # This is bookkeeping only: a failure here must not block the
+      # release, hence continue-on-error.
+      - name: Register artifact metadata storage records
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="${RELEASE_TAG#v}"
+          shopt -s nullglob
+          for pkg in artifacts/aot/*.nupkg artifacts/pointer/*.nupkg artifacts/nuget/*.nupkg; do
+            case "$pkg" in
+              *.snupkg) continue ;;
+            esac
+            file="$(basename "$pkg")"
+            case "$file" in
+              *."$version".nupkg) ;;
+              *)
+                echo "::warning::Skipping $file: does not end with .$version.nupkg"
+                continue
+                ;;
+            esac
+            id="${file%.$version.nupkg}"
+            digest="$(sha256sum "$pkg" | cut -d' ' -f1)"
+            echo "Registering storage record for $id $version (sha256:$digest)"
+            gh api --method POST \
+              "orgs/${GITHUB_REPOSITORY_OWNER}/artifacts/metadata/storage-record" \
+              -f name="$id" \
+              -f digest="sha256:$digest" \
+              -f version="$version" \
+              -f registry_url="https://www.nuget.org/" \
+              -f artifact_url="https://www.nuget.org/packages/$id/$version" \
+              -f status="active" \
+              -f github_repository="${GITHUB_REPOSITORY#*/}"
           done
 
       - name: Publish to GitHub Packages
