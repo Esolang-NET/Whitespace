@@ -6,6 +6,27 @@ The format is based on Keep a Changelog.
 
 ## [Unreleased]
 
+### Added
+
+- State JSON back to token: the CLI `state` subcommand gains
+  `--from-json <file>` (`-` reads stdin), turning a state JSON
+  document (as written by `state`, possibly edited) back into a
+  state token on stdout, and `Esolang.Whitespace.Processor` gains
+  the synchronous pair `WhitespaceStateJson.TryGetState` /
+  `TrySetState` (JSON text or document record), reporting problems
+  as a warning list (stable `WhitespaceStateJsonWarningCode` plus
+  message) in the second `out` parameter — empty on success.
+  Documents are validated structurally (format version and
+  language tag, canonical S/T/L `sr`, canonical decimal strings,
+  unique heap addresses, program-bound `pc`/`cs`/`li`, no unknown
+  or duplicate keys), issued as embedded-source tokens, and
+  confirmed by decoding the issued token again. A hash-only
+  document (`sh` without `sr`) and a completed state (`x.pc` at
+  the end of the program) are refused. There is no `--force`
+  flag: Whitespace has no fingerprint state that a reverse
+  conversion would have to drop or restore. The MCP server gains
+  no reverse tool; `whitespace_state` stays read-only inspection.
+
 ## [4.2.0] - 2026-12-23
 
 ### Changed

@@ -99,8 +99,12 @@ program was written in, so the document carries no syntax/alphabet field
 and decoding needs no `format` argument; `format`/`alphabet` only describe
 the optional `source` argument, which is verified against the token by
 canonical form and never echoed (a hash-only token still reports `sh`).
-A hash-only token decodes without `source`. The JSON is read-only
-inspection output and cannot be turned back into a token. Statuses: `completed`,
+A hash-only token decodes without `source`. This tool is read-only
+inspection: the MCP server has no reverse tool. (The CLI
+`state --from-json` and the Processor library's
+`WhitespaceStateJson.TrySetState` can turn a document that embeds `sr`
+and is not a completed state back into a token; hash-only documents
+and completed states are refused there.) Statuses: `completed`,
 `invalid_request`, `parse_error` (unparsable supplied `source`).
 
 One step is one instruction, including mark and end. `steps` and

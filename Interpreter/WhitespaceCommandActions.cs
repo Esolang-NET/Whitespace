@@ -9,7 +9,7 @@ namespace Esolang.Whitespace.Interpreter;
 
 // The root command (console execution, plus the bounded
 // --state/--max-steps/--input/--json form), the `step` subcommand,
-// the read-only `state` subcommand, and the `convert` subcommand. Bounded and step execution run
+// the `state` subcommand, and the `convert` subcommand. Bounded and step execution run
 // through the shared WhitespaceStepEngine core the MCP
 // whitespace_run/whitespace_step tools use, so the result shape,
 // state tokens, and execution semantics are identical across the CLI
@@ -273,29 +273,49 @@ static class WhitespaceCommandActions
         return 1;
     }
 
-    // Read-only state token inspection: decode the token and write
-    // its compact JSON form (short keys, omitted defaults) as the
-    // only stdout output. The token embeds canonical S/T/L source,
-    // so no alphabet is needed for the token itself; the recursive
-    // --syntax/--alphabet-* options only describe an optional
-    // verification source (path or --source, any alphabet), which
-    // must match the token and is not echoed. A hash-only token
-    // decodes without a source, showing the source hash (sh).
+    // State token inspection and its reverse. Decoding: decode
+    // the token and write its compact JSON form (short keys,
+    // omitted defaults) as the only stdout output. The token
+    // embeds canonical S/T/L source, so no alphabet is needed
+    // for the token itself; the recursive --syntax/--alphabet-*
+    // options only describe an optional verification source
+    // (path or --source, any alphabet), which must match the
+    // token and is not echoed. A hash-only token decodes without
+    // a source, showing the source hash (sh). Encoding
+    // (--from-json): read a state JSON document from a file (or
+    // stdin) and write the token it describes; hash-only
+    // documents and completed states are refused, with each
+    // refusal reason on stderr. There is no --force: Whitespace
+    // has no fingerprint state that the reverse direction would
+    // have to drop or restore, so nothing needs forcing.
     public static async Task<int> StateAsync(
         ParseResult parseResult,
         WhitespaceAlphabetOptions alphabetOptions,
-        string token,
+        string? token,
         string? path,
         string? source,
+        string? fromJson,
         CancellationToken cancellationToken)
     {
         var output = parseResult.InvocationConfiguration.Output;
         var error = parseResult.InvocationConfiguration.Error;
         string? validationError = null;
-        if (!alphabetOptions.TryResolve(parseResult, out var alphabet, out _, out var alphabetError))
-            validationError = alphabetError;
-        else if (!string.IsNullOrWhiteSpace(path) && source is not null)
+        var alphabetValid = alphabetOptions.TryResolve(
+            parseResult, out var alphabet, out var alphabetSpecified,
+            out var alphabetError);
+        if (!string.IsNullOrWhiteSpace(path) && source is not null)
             validationError = "path and --source cannot be specified together.";
+        else if (fromJson is not null
+            && (token is not null || !string.IsNullOrWhiteSpace(path) || source is not null))
+            validationError = "--from-json cannot be combined with a state token, a verification path, or --source.";
+        else if (fromJson is not null && alphabetSpecified)
+            validationError = "--from-json cannot be combined with --syntax/--alphabet-*: the embedded source (sr) is always canonical S/T/L.";
+        else if (!alphabetValid)
+            validationError = alphabetError;
+        else if (fromJson is not null && string.IsNullOrWhiteSpace(fromJson))
+            validationError = "--from-json requires a file path or \"-\" for standard input.";
+        else if (fromJson is null && token is null)
+            validationError = "Specify either a state token to decode or --from-json to encode.";
         if (validationError is not null)
         {
             error.WriteLine($"error: {validationError}");
@@ -303,6 +323,9 @@ static class WhitespaceCommandActions
         }
         try
         {
+            if (fromJson is not null)
+                return await EncodeStateAsync(
+                    fromJson, output, error, cancellationToken);
             var (sourceText, loadError) = await LoadSourceAsync(path, source, cancellationToken);
             if (loadError is not null)
             {
@@ -310,7 +333,7 @@ static class WhitespaceCommandActions
                 return 1;
             }
             var result = WhitespaceStateEngine.ReadState(
-                sourceText, alphabet, token, cancellationToken);
+                sourceText, alphabet, token!, cancellationToken);
             if (result.State is null)
             {
                 error.WriteLine($"error: {result.Error}");
@@ -323,6 +346,65 @@ static class WhitespaceCommandActions
         {
             return 130;
         }
+    }
+
+    // The --from-json direction of the state subcommand: JSON
+    // text from a file ("-" is stdin in full) to a token on
+    // stdout. Every refusal reason is written to stderr with its
+    // warning code; the token is the only stdout output.
+    static async Task<int> EncodeStateAsync(
+        string fromJson,
+        TextWriter output,
+        TextWriter error,
+        CancellationToken cancellationToken)
+    {
+        string json;
+        try
+        {
+            json = await ReadJsonTextAsync(fromJson, cancellationToken);
+        }
+        catch (Exception ex) when (IsIoFailure(ex))
+        {
+            error.WriteLine($"error: {ex.Message}");
+            return 1;
+        }
+        var encoded = WhitespaceStateJson.TrySetState(
+            json, out var token, out var warnings, cancellationToken);
+        foreach (var warning in warnings)
+        {
+            error.WriteLine(
+                $"{(encoded ? "warning" : "error")}: [{warning.Code}] {warning.Message}");
+        }
+        if (!encoded)
+            return 1;
+        output.WriteLine(token);
+        return 0;
+    }
+
+    // Reads state JSON from a file ("-" is stdin), capping the
+    // read just past the accepted document length so a huge file
+    // or stream is refused by TrySetState instead of being
+    // buffered whole first. A leading byte-order mark is
+    // stripped on both paths (the file reader already consumes
+    // one; stdin text may still carry it).
+    static async Task<string> ReadJsonTextAsync(
+        string fromJson, CancellationToken cancellationToken)
+    {
+        using var fileReader = fromJson == "-"
+            ? null
+            : new StreamReader(File.OpenRead(fromJson));
+        var reader = fileReader ?? Console.In;
+        var builder = new StringBuilder();
+        var buffer = new char[8192];
+        int read;
+        while (builder.Length <= WhitespaceStateJson.MaxJsonLength
+            && (read = await reader.ReadAsync(
+                    buffer.AsMemory(), cancellationToken)) > 0)
+        {
+            builder.Append(buffer, 0, read);
+        }
+        var text = builder.ToString();
+        return text.StartsWith('\uFEFF') ? text[1..] : text;
     }
 
     // Loads source text from --source or from a UTF-8 text file

@@ -1,5 +1,6 @@
 using Esolang.Processor;
 using System.ComponentModel;
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -7,14 +8,15 @@ using System.Text.Json.Serialization;
 namespace Esolang.Whitespace.Processor;
 
 /// <summary>
-/// Read-only JSON form of a decoded Whitespace state token: a
+/// JSON form of a decoded Whitespace state token: a
 /// compact envelope shared in shape with the other Esolang-NET
 /// languages, plus the Whitespace machine state under
 /// <c>x</c>. Keys are one or two characters and null, false, zero,
 /// and empty collections are omitted, so an absent key reads as
-/// that default. The form is for inspection (debugging, logging);
-/// it is not an input format and cannot be turned back into a
-/// token.
+/// that default. The form serves inspection (debugging, logging)
+/// and, when it embeds the source (<c>sr</c>) and is not a
+/// completed state, can be turned back into a token with
+/// <see cref="WhitespaceStateJson.TrySetState(string, out string, out System.Collections.Generic.IReadOnlyList{WhitespaceStateJsonWarning}, System.Threading.CancellationToken)"/>.
 /// </summary>
 /// <param name="FormatVersion">State JSON format version.</param>
 /// <param name="Language">Language tag: 4 for Whitespace.</param>
@@ -130,7 +132,10 @@ public sealed record WhitespaceStateJsonMachineState(
 sealed partial class WhitespaceStateJsonContext : JsonSerializerContext;
 
 /// <summary>
-/// Decodes a Whitespace state token into its read-only JSON form.
+/// Converts between Whitespace state tokens and their JSON form:
+/// <see cref="TryDecode"/>/<see cref="TryGetState(string, out WhitespaceStateJsonDocument, out System.Collections.Generic.IReadOnlyList{WhitespaceStateJsonWarning}, System.Threading.CancellationToken)"/> decode a token
+/// into a document, <see cref="TrySetState(string, out string, out System.Collections.Generic.IReadOnlyList{WhitespaceStateJsonWarning}, System.Threading.CancellationToken)"/>
+/// turns a document back into a token.
 /// Unlike resuming, a hash-only token needs no supplied source:
 /// the state is shown with the source hash (<c>sh</c>) instead of
 /// the source. A supplied source is verified against the token
@@ -138,7 +143,7 @@ sealed partial class WhitespaceStateJsonContext : JsonSerializerContext;
 /// the program-bound address checks; it is never echoed into the
 /// document.
 /// </summary>
-public static class WhitespaceStateJson
+public static partial class WhitespaceStateJson
 {
     /// <summary>
     /// State JSON format version written as <c>v</c>. Independent
@@ -160,7 +165,7 @@ public static class WhitespaceStateJson
     public static bool TryDecode(
         string token,
         string? suppliedCanonicalSource,
-        out WhitespaceStateJsonDocument? document,
+        [NotNullWhen(true)] out WhitespaceStateJsonDocument? document,
         out string error,
         int maxSourceLength = WhitespaceStateToken.MaxSourceLength,
         CancellationToken cancellationToken = default)

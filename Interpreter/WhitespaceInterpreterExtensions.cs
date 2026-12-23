@@ -42,7 +42,7 @@ public static class WhitespaceInterpreterExtensions
         var maxOutputBytesOption = MaxOutputOption();
 
         rootCommand.Description =
-            "Run Whitespace programs from .ws files (raw space/tab/linefeed by default) or --source text, resume from a state token, step through execution, decode a state token to JSON (state subcommand), or convert between raw and visible/custom alphabets.";
+            "Run Whitespace programs from .ws files (raw space/tab/linefeed by default) or --source text, resume from a state token, step through execution, decode a state token to JSON or turn state JSON back into a token (state subcommand), or convert between raw and visible/custom alphabets.";
         rootCommand.Arguments.Add(pathArgument);
         rootCommand.Options.Add(sourceOption);
         rootCommand.Options.Add(stateOption);
@@ -133,9 +133,15 @@ public static class WhitespaceInterpreterExtensions
 
     static Command BuildStateCommand(WhitespaceAlphabetOptions alphabetOptions)
     {
-        var tokenArgument = new Argument<string>("token")
+        var tokenArgument = new Argument<string?>("token")
         {
-            Description = "State token from a previous step/run result (or the dotnet-whitespace-mcp server) to decode. The token embeds canonical S/T/L source, so the alphabet the program was written in need not be repeated; a hash-only token decodes without a source and shows the source hash instead.",
+            Description = "State token from a previous step/run result (or the dotnet-whitespace-mcp server) to decode. The token embeds canonical S/T/L source, so the alphabet the program was written in need not be repeated; a hash-only token decodes without a source and shows the source hash instead. Omit it when using --from-json.",
+            Arity = ArgumentArity.ZeroOrOne,
+        };
+        var fromJsonOption = new Option<string?>("--from-json")
+        {
+            Description = "Reverse direction: read a state JSON document (as written by this subcommand, possibly edited) from this file (\"-\" reads standard input in full) and write the state token it describes to standard output. The document must embed the source (sr, canonical S/T/L): a hash-only document (sh without sr) and a completed state (x.pc at the end of the program) are refused, as are unknown/duplicate keys, non-canonical decimal strings, duplicate heap addresses, and addresses outside the program. Cannot be combined with the token argument, the verification path, --source, or --syntax/--alphabet-* (sr is always canonical S/T/L). There is no --force: Whitespace has no fingerprint state that a reverse conversion would have to drop or restore.",
+            DefaultValueFactory = _ => null,
         };
         var pathArgument = new Argument<string?>("path")
         {
@@ -149,19 +155,21 @@ public static class WhitespaceInterpreterExtensions
         };
         var stateCommand = new Command(
             "state",
-            "Decode a state token and write its contents as compact JSON (read-only inspection; the JSON cannot be turned back into a token). Keys are short and null/false/zero/empty collections are omitted, so an absent key reads as that default: v format version, lg language tag (4 for Whitespace), sr embedded canonical S/T/L source or sh hex source hash (hash-only token), st cumulative steps, ic input consumed, cl input closed, x machine state (pc next instruction index, s data stack as decimal strings bottom first, h heap [address, value] decimal-string pairs, cs call stack return addresses, li last completed instruction index; li absent means none is recorded, and li 0 is written when present). No syntax/alphabet field is carried because the embedded source is always canonical S/T/L; --syntax/--alphabet-* only describe an optional verification source (path or --source), which must match the token. Exit codes: 0 decoded, 1 error.")
+            "Decode a state token and write its contents as compact JSON, or with --from-json turn a state JSON document back into a state token. Keys are short and null/false/zero/empty collections are omitted, so an absent key reads as that default: v format version, lg language tag (4 for Whitespace), sr embedded canonical S/T/L source or sh hex source hash (hash-only token), st cumulative steps, ic input consumed, cl input closed, x machine state (pc next instruction index, s data stack as decimal strings bottom first, h heap [address, value] decimal-string pairs, cs call stack return addresses, li last completed instruction index; li absent means none is recorded, and li 0 is written when present). No syntax/alphabet field is carried because the embedded source is always canonical S/T/L; --syntax/--alphabet-* only describe an optional verification source (path or --source), which must match the token. Exit codes: 0 decoded/encoded, 1 error.")
         {
             tokenArgument,
             pathArgument,
             sourceOption,
+            fromJsonOption,
         };
         stateCommand.SetAction((parseResult, cancellationToken) =>
             WhitespaceCommandActions.StateAsync(
                 parseResult,
                 alphabetOptions,
-                parseResult.GetValue(tokenArgument)!,
+                parseResult.GetValue(tokenArgument),
                 parseResult.GetValue(pathArgument),
                 parseResult.GetValue(sourceOption),
+                parseResult.GetValue(fromJsonOption),
                 cancellationToken));
         return stateCommand;
     }
