@@ -114,8 +114,24 @@ in, so decoding never needs an alphabet. An optional source supplied for
 verification (CLI path/`--source` with `--syntax`/`--alphabet-*`, MCP
 `source` with `format`/`alphabet`) is checked by canonical form in any
 alphabet and is not echoed — a hash-only token still reports `sh`, not
-`sr`. A hash-only token also decodes without any supplied source. The JSON
-is read-only inspection output; it cannot be turned back into a token.
+`sr`. A hash-only token also decodes without any supplied source.
+
+The reverse direction exists on the CLI and in the Processor library
+(`WhitespaceStateJson.TrySetState`, counterpart of `TryGetState`):
+`dotnet-whitespace state --from-json <file>` (`-` reads stdin) turns a
+state JSON document — as written by `state`, possibly edited — back into
+a state token on stdout. The document is validated structurally (format
+version and language tag, canonical S/T/L `sr`, canonical decimal
+strings, unique heap addresses, program-bound `pc`/`cs`/`li`, no
+unknown or duplicate keys), issued, and decoded again to confirm the
+token carries exactly the validated state. Two forms are refused, with
+the reason on stderr: a hash-only document (`sh` without `sr`, since the
+source itself is not in the document) and a completed state (`x.pc` at
+the end of the program, since there is nothing left to resume). There
+is no `--force` flag: Whitespace has no fingerprint state that a
+reverse conversion would have to drop or restore, so nothing needs
+forcing. The MCP server has no reverse tool; `whitespace_state` stays
+read-only inspection.
 
 ## See also
 

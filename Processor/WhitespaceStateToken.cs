@@ -1,6 +1,7 @@
 using Esolang.Processor;
 using Esolang.Whitespace.Parser;
 using System.Buffers;
+using System.Diagnostics.CodeAnalysis;
 using System.Numerics;
 using System.Security.Cryptography;
 using System.Text;
@@ -91,7 +92,7 @@ public static class WhitespaceStateToken
         long inputConsumed,
         bool inputClosed,
         bool includeSource,
-        out string? token,
+        [NotNullWhen(true)] out string? token,
         out string? unavailableReason,
         CancellationToken cancellationToken = default)
     {
@@ -208,7 +209,7 @@ public static class WhitespaceStateToken
 
     // Decoded token contents before snapshot/JSON shaping. Source
     // and Program are null only for a hash-only token decoded
-    // without a supplied source (the read-only state JSON form);
+    // without a supplied source (the state JSON inspection form);
     // SourceHash is set exactly for hash-only tokens.
     internal sealed record DecodedState(
         string? Source,

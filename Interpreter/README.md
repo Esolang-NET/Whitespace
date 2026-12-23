@@ -78,13 +78,16 @@ Exit codes: 0 completed/paused/output_limit, 3 waiting_input, 124 timeout,
 
 ### state
 
-Decode a state token and write its contents as compact JSON (read-only
-inspection; the JSON cannot be turned back into a token):
+Decode a state token and write its contents as compact JSON, or turn a
+state JSON document back into a state token with `--from-json`:
 
 ```bash
 dotnet-whitespace state <stateToken>
 dotnet-whitespace state <stateToken> program.ws
 dotnet-whitespace --syntax stl state <stateToken> --source SSSTLLLL
+dotnet-whitespace state <stateToken> > state.json   # edit state.json...
+dotnet-whitespace state --from-json state.json      # ...and turn it back
+echo '{"v":1,"lg":4,"sr":"SSSTLLLL","x":{}}' | dotnet-whitespace state --from-json -
 ```
 
 Keys are short and null/`false`/zero/empty collections are omitted, so an absent
@@ -100,7 +103,23 @@ program was written in, so no syntax/alphabet field is carried and decoding
 needs no alphabet; `--syntax`/`--alphabet-*` only describe an optional
 verification source (path or `--source`), which must match the token by
 canonical form and is not echoed. A hash-only token decodes without a
-source, showing `sh`. Exit codes: 0 decoded, 1 error.
+source, showing `sh`.
+
+`--from-json <file>` (`-` reads stdin in full) is the reverse: it reads
+a state JSON document, validates it structurally (format version and
+language tag, canonical S/T/L `sr`, canonical decimal strings, unique
+heap addresses, program-bound `pc`/`cs`/`li`, no unknown or duplicate
+keys), and writes the state token it describes to stdout; the issued
+token is decoded again internally to confirm it carries exactly the
+validated state. A hash-only document (`sh` without `sr`) and a
+completed state (`x.pc` at the end of the program) are refused, with
+each refusal reason (warning code and message) on stderr. There is no
+`--force` flag: Whitespace has no fingerprint state that a reverse
+conversion would have to drop or restore, so nothing needs forcing.
+`--from-json` cannot be combined with the token argument, the
+verification path, `--source`, or the alphabet options (`sr` is
+always canonical S/T/L). Exit codes: 0
+decoded/encoded, 1 error.
 
 ### convert
 

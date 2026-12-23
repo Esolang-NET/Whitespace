@@ -339,8 +339,9 @@ public static class WhitespaceMcpTools
     }
 
     /// <summary>
-    /// Decodes a state token into its read-only compact JSON form
-    /// without executing anything.
+    /// Decodes a state token into its compact JSON form without
+    /// executing anything. Read-only: this server has no reverse
+    /// (JSON to token) tool.
     /// </summary>
     /// <param name="state">State token to decode.</param>
     /// <param name="source">Optional source to verify against the token, in the alphabet selected by <paramref name="format"/>/<paramref name="alphabet"/>; verified by canonical S/T/L form and never echoed.</param>
@@ -373,8 +374,11 @@ public static class WhitespaceMcpTools
         "The format/alphabet arguments only describe the optional source argument, which is verified against " +
         "the token by canonical form (any alphabet works), enables the program-bound address checks, and is " +
         "never echoed: a hash-only token still reports sh, not sr, even when a matching source is supplied. " +
-        "A hash-only token decodes without source, showing sh instead of sr. The JSON form is read-only " +
-        "inspection output and cannot be turned back into a token or resumed from. " +
+        "A hash-only token decodes without source, showing sh instead of sr. This tool is read-only " +
+        "inspection: the MCP server has no reverse tool, and the JSON document cannot be resumed from " +
+        "directly (the dotnet-whitespace CLI state --from-json can turn a document that embeds sr and " +
+        "is not a completed state back into a token; hash-only documents and completed states are " +
+        "refused there). " +
         "Check the status field of the result for the outcome (completed, invalid_request, or parse_error for an " +
         "unparsable supplied source); outcomes including invalid_request do not set the MCP isError flag.")]
     public static async Task<WhitespaceStateResult> StateAsync(
