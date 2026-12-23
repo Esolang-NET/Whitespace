@@ -49,6 +49,17 @@ jobs:
         with:
           dotnet-version: ${{ env.DOTNET_VERSION }}
 
+      # NuGet cache, keyed per RID and shared with aot.yml; see
+      # dotnet.yml for the key design.
+      - name: Cache NuGet packages
+        uses: actions/cache@v6
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ runner.arch }}-aot-${{ matrix.rid }}-${{ hashFiles('**/*.csproj', 'Directory.Build.props', 'Directory.Build.targets', 'global.json') }}
+          restore-keys: |
+            nuget-${{ runner.os }}-${{ runner.arch }}-aot-${{ matrix.rid }}-
+            nuget-${{ runner.os }}-${{ runner.arch }}-
+
       - name: Add GitHub Packages NuGet source
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -127,6 +138,17 @@ jobs:
           dotnet-version: |
             10.0.x
             11.0.x
+
+      # NuGet cache, shared with the dotnet.yml build-and-test job;
+      # see dotnet.yml for the key design.
+      - name: Cache NuGet packages
+        uses: actions/cache@v6
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ runner.arch }}-build-${{ hashFiles('**/*.csproj', 'Directory.Build.props', 'Directory.Build.targets', 'global.json') }}
+          restore-keys: |
+            nuget-${{ runner.os }}-${{ runner.arch }}-build-
+            nuget-${{ runner.os }}-${{ runner.arch }}-
 
       - name: Add GitHub Packages NuGet source
         env:
