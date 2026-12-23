@@ -78,6 +78,24 @@ jobs:
             10.0.x
             11.0.x
 
+      # Cache the NuGet global-packages folder. The key hashes every
+      # file that can change the restore graph: the project files plus
+      # Directory.Build.props/targets, where package versions are pinned
+      # (including the Esolang.*.Abstractions versions), so a version
+      # bump never restores a stale package. restore-keys fall back to
+      # this job's previous cache, then to any cache for this OS/arch,
+      # so a bump only downloads the changed packages. The per-job tag
+      # keeps jobs with different restore graphs (e.g. AOT RID runtime
+      # packs) from shadowing each other's cache under a single key.
+      - name: Cache NuGet packages
+        uses: actions/cache@v6
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ runner.arch }}-build-${{ hashFiles('**/*.csproj', 'Directory.Build.props', 'Directory.Build.targets', 'global.json') }}
+          restore-keys: |
+            nuget-${{ runner.os }}-${{ runner.arch }}-build-
+            nuget-${{ runner.os }}-${{ runner.arch }}-
+
       - name: Add GitHub Packages NuGet source
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -305,6 +323,16 @@ jobs:
           dotnet-version: |
             10.0.x
             11.0.x
+
+      # NuGet cache; see the build-and-test job in dotnet.yml for the key design.
+      - name: Cache NuGet packages
+        uses: actions/cache@v6
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ runner.arch }}-coverage-${{ hashFiles('**/*.csproj', 'Directory.Build.props', 'Directory.Build.targets', 'global.json') }}
+          restore-keys: |
+            nuget-${{ runner.os }}-${{ runner.arch }}-coverage-
+            nuget-${{ runner.os }}-${{ runner.arch }}-
 
       - name: Add GitHub Packages NuGet source
         env:
