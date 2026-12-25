@@ -6,6 +6,8 @@ The format is based on Keep a Changelog.
 
 ## [Unreleased]
 
+## [4.3.0] - 2026-12-25
+
 ### Added
 
 - State JSON back to token: the CLI `state` subcommand gains
