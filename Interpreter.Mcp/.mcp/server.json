@@ -3,7 +3,7 @@
   "name": "io.github.Esolang-NET/whitespace-mcp",
   "title": "Whitespace (Esolang-NET)",
   "description": "Run and debug Whitespace (esolang): whitespace_run, whitespace_step, whitespace_state.",
-  "version": "4.2.0",
+  "version": "4.3.0",
   "repository": {
     "url": "https://github.com/Esolang-NET/Whitespace",
     "source": "github"
@@ -13,7 +13,7 @@
       "registryType": "nuget",
       "registryBaseUrl": "https://api.nuget.org/v3/index.json",
       "identifier": "dotnet-whitespace-mcp",
-      "version": "4.2.0",
+      "version": "4.3.0",
       "runtimeHint": "dnx",
       "transport": {
         "type": "stdio"
